@@ -152,6 +152,9 @@ def make_handler(settings: Settings, db: Database, worker: Worker) -> type[BaseH
                 return self._reply(404, {"error": "not found"})
             given = self.headers.get("Authorization", "")
             if not hmac.compare_digest(given.encode(), f"Bearer {settings.webhook_token}".encode()):
+                # Grafana 收到 4xx 不重試、直接丟掉這批告警：不印 WARNING 的話，Token 設錯時告警漏接沒有人會知道
+                log.warning("拒絕了一個 Webhook（%s）：Authorization 不對。檢查 Grafana Contact Point 的 Bearer 與 webhook.token 是否一樣；"
+                            "Grafana 不會重送這批告警", self.client_address[0])
                 return self._reply(401, {"error": "Authorization 不對"})
             try:
                 length = int(self.headers.get("Content-Length", ""))
@@ -162,6 +165,7 @@ def make_handler(settings: Settings, db: Database, worker: Worker) -> type[BaseH
             try:
                 alerts, problems = parse_webhook(json.loads(self.rfile.read(length)), settings.labels)
             except (WebhookError, ValueError) as e:  # ValueError 含 JSON 解析失敗、時間格式不對
+                log.warning("拒絕了一個 Webhook（%s）：內容看不懂（%s）。Grafana 不會重送這批告警", self.client_address[0], e)
                 return self._reply(400, {"error": str(e)})
             for line in problems:
                 log.warning("%s", line)

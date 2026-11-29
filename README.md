@@ -341,9 +341,9 @@ repo 只有 Fluent Bit 的範例（CIM、AMHS、MQ），**沒有 IIS、.NET 或 
 aiops-lite 這一端要的是下面幾件事。非標準的 TCP／Socket 協定、自己寫的內部函式，一般不會自動產生 span。
 
 
-- 對外的呼叫帶 `peer.service`、`db.system`：沒埋點的資料庫也會出現在呼叫鏈與 service graph 上。
+- 呼叫沒埋點的對象（資料庫、訊息佇列、外部 API）時，那一段要寫出對象是誰：`peer.service`，沒有就用 `server.address`（OTel 自動埋點預設只帶 `server.address`）。`server.address` 只在往外呼叫（client／producer）、底下沒有子 span 的那一段才當成下一站，跟 Tempo 長出虛擬節點的條件一樣；值要跟系統名稱一樣（`mes-db`），寫成 FQDN 或 IP 就對不上（2026-11-29 起）。
 - 失敗要標出來：span 的 `error=true`，或 OTel 的 status code 是 ERROR；錯誤訊息取 `otel.status_description`（沒有就取 `error.message`、`exception.message`）。
-  呼叫鏈只保留這幾個屬性：`peer.service`、`db.system`、`server.address`、`http.response.status_code`、`messaging.system`、`messaging.destination.name`、`messaging.destination`。
+  呼叫鏈只保留這幾個屬性（`server.address` 只留在上面說的那一段）：`peer.service`、`db.system`、`server.address`、`http.response.status_code`、`messaging.system`、`messaging.destination.name`、`messaging.destination`。
 - 訊息佇列有傳遞 Trace（父子接法或連結接法），消費端的 span 種類標成 consumer。
 - Tempo 開 metrics-generator 的 service-graphs，把存指標的資料源 uid 填進 `traces.service_graph_datasource_uid`；
   延遲直方圖的桶最好比預設細（預設從 0.1 秒起跳，快的呼叫算不出準的 p95）。VictoriaTraces 啟動時加 `-servicegraph.enableTask=true`。
@@ -375,7 +375,7 @@ metrics:
 - [ ] 錯誤訊息寫出具體原因；連不上別的系統時寫出對方的完整名稱
 - [ ] 業務 ID 拆成獨立欄位（有的話）
 - [ ] （選用）指標帶 `service` 標籤，並在 `metrics.queries` 加查詢
-- [ ] （選用）Trace：失敗標 error、外部呼叫帶 `peer.service`、日誌帶小寫的 trace id
+- [ ] （選用）Trace：失敗標 error、呼叫沒埋點的對象時 `peer.service` 或 `server.address` 是對方的系統名稱、日誌帶小寫的 trace id
 - [ ] 觸發一次測試告警，看註記上「證據｜」那一行有沒有寫缺什麼（例如「這段時間有日誌，但沒有一筆的 service.name 是這些系統」）
 
 ## 10. 設定
@@ -551,6 +551,8 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 - 只收 Grafana 自己判斷的告警：外部系統判斷完推出來的（Zabbix、Nagios、Alertmanager、Email）經不了 Grafana，要先變成 Grafana 查得到的資料再寫規則（第 9 節）。
 - 沒有 Trace、日誌也沒提到別人的系統，不會跟任何人併；剛上線、又沒有 service graph 時關係圖是空的；從日誌學只認得已經看過的系統名稱。
 - 系統之間的關係只從 Trace、呼叫鏈、錯誤日誌指名學：IIS Access Log 這類只有來源 IP 的資料學不到。學關係只在有新告警的輪次；30 天沒再看到就清掉。
+- Trace 上呼叫的對象（`peer.service`，沒有就是 `server.address`）寫成 FQDN 或 IP 時，跟系統名稱對不上，關係圖上會多出那個名稱的節點，也合不起來；程式不做名稱對照。
+- Webhook 被拒（401 Token 不對、400 內容看不懂）時 Grafana 不重送、直接丟掉那批告警：aiops-lite 會印 WARNING，但告警已經漏了，要回 Grafana 修。
 - 只認同一個 Grafana 組織、一個副本；Tempo 收到 Trace 後要 8～40 秒才搜得到（用編號取則立刻取得到）。
 
 **元件的行為**

@@ -153,6 +153,17 @@ def test_requests_without_the_right_token_or_format_are_rejected_and_never_trigg
     assert live.summaries == [] and table(live.settings, dbmod.inbox) == []
 
 
+
+def test_rejected_webhooks_are_logged_as_warnings_because_grafana_drops_them(live, caplog):
+    """Grafana 收到 4xx 不重試、直接丟掉那批告警（2026-11-29 實測：401 只試 1 次）。Token 設錯時要在 aiops-lite 的 log 看得到。"""
+    url = live.start()
+    with caplog.at_level("WARNING", logger="aiops_lite.server"):
+        assert httpx.post(f"{url}/webhook", json=webhook("firing_mq"), headers={"Authorization": "Bearer nope"}).status_code == 401
+        assert httpx.post(f"{url}/webhook", content=b"{not json", headers=AUTH).status_code == 400
+    said = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert any("Authorization 不對" in m for m in said) and any("內容看不懂" in m for m in said)
+    assert not any("nope" in m for m in said)                                                  # 不把對方送來的 Token 寫進 log
+
 def test_alert_missing_service_is_reported_back_to_the_sender(live):
     url = live.start()
     payload = webhook("firing_mq")
