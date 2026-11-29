@@ -63,8 +63,11 @@ SYSTEM_PROMPT = """你是負責工廠系統與 IT 服務的 SRE。依照使用�
   what＝一到兩句白話，要具體：這一步出了什麼事、它怎麼造成下一步、依據是哪一種證據裡的什麼（直接引用內容）。
         不要只寫「它是源頭」「它有錯誤」這種沒有內容的話；
   kind＝evidence 或 inference。evidence：證據直接寫出了這一步（錯誤訊息自己講了、呼叫鏈停在它、它的指標先變壞）。
-        inference：證據沒有直接寫，是你從現象、名稱、先後或常識推測的。可以推測，但要說是從哪一項證據推的。
-- 還有別的合理解釋時，另外列在 alternatives（最多 2 個，格式跟鏈的一步一樣），並在 what 寫清楚證據為什麼比較不支持它、或為什麼還排除不了。
+        inference：證據沒有直接寫，是你從現象、名稱、先後或常識推測的。可以推測，但要說是從哪一項證據推的；
+  action＝針對這一步，值班人員現在該去確認或處理什麼，一句話（選填）。要具體到看這個系統的什麼（哪一種日誌、哪個設定、哪條連線、
+        哪個資源），能確認這一步是不是真的就先寫確認的方法。不要寫「檢查日誌」「聯絡負責人」「持續觀察」這種對任何事故都成立的話；
+        也不要建議證據裡看不出依據的操作。這些只是建議，不會被自動執行。
+- 還有別的合理解釋時，另外列在 alternatives（最多 2 個，格式跟鏈的一步一樣，也可以帶 action），並在 what 寫清楚證據為什麼比較不支持它、或為什麼還排除不了。
   分不出兩種解釋誰對時，不要硬湊成一條鏈：鏈寫你比較有依據的那一種，另一種放 alternatives。
 - 不要給分數或把握程度。每一步的依據等級由程式照證據判定，不是你判定：那個系統自己有事故前沒出現過的錯誤、呼叫鏈的失敗點停在它、
   別的系統的錯誤訊息指名它＝直接證據；只有警告、平常就有的錯誤、指標變化＝間接證據；只有告警或關係邊＝推測。你標成 inference 的一律算推測。
@@ -72,13 +75,11 @@ SYSTEM_PROMPT = """你是負責工廠系統與 IT 服務的 SRE。依照使用�
   連推測的依據都沒有時 chain 才可以是空的。
 - summary 是寫給值班人員看的一句結論，用白話講這個問題為什麼會發生：哪裡出了什麼事、造成什麼現象。
   不要只寫哪個系統是源頭，也不要抱怨缺了什麼證據（那個由程式另外顯示）。鏈上每一步都是 inference 時，開頭寫「目前只能推測」。
-- 另外列 1 到 3 條「下一步建議」（actions）：值班人員現在該去確認或處理什麼，照先後排。要具體到看哪個系統的什麼
-  （哪一種日誌、哪個設定、哪條連線、哪個資源），而且要對得上你寫的經過。先寫能確認原因的檢查，再寫處置。
-  不要寫「檢查日誌」「聯絡負責人」「持續觀察」這種對任何事故都成立的話；也不要建議證據裡看不出依據的操作。這些只是建議，不會被自動執行。
 - 只輸出一個 JSON 物件，不要 Markdown：
-  {"summary": "繁體中文，80 字以內", "chain": [{"system": "系統名稱", "kind": "evidence", "what": "一到兩句"}], "alternatives": [{"system": "系統名稱", "kind": "inference", "what": "一到兩句"}], "actions": ["下一步建議，一句話"], "systems": ["你點名的系統"], "ids": ["你點名的機台／批號／載具"]}"""
+  {"summary": "繁體中文，80 字以內", "chain": [{"system": "系統名稱", "kind": "evidence", "what": "一到兩句", "action": "針對這一步的確認或處置，一句話"}], "alternatives": [{"system": "系統名稱", "kind": "inference", "what": "一到兩句", "action": "一句話"}], "systems": ["你點名的系統"], "ids": ["你點名的機台／批號／載具"]}"""
 
 MAX_CHAIN = 4          # 因果鏈最多幾步（版面的上限）
+ACTION_CHARS = 120     # 每一步的建議最多幾個字（版面的上限）
 MAX_ALTERNATIVES = 2   # 另外最多列幾個別的解釋（版面的上限）
 MIN_NAME_CHARS = 3   # 名稱至少這麼長，才用「原樣出現在證據文字裡」當憑據：一兩個字的名稱在任何文字裡都找得到。沒有依據的數字，未驗證泛化
 @dataclass(frozen=True)
@@ -175,7 +176,7 @@ def read_answer(text: str, evidence: dict[str, Any], *, max_summary_chars: int =
         raise ValueError("summary 是空的")
     proof = Grounding.of(evidence)
     unknown = _ungrounded_names(answer, summary, proof)
-    candidates = _graded_steps(_planned_steps(answer), proof, evidence, unknown)
+    candidates = _graded_steps(_planned_steps(answer), proof, evidence, unknown, id_pattern)
     # 摘要與理由的文字裡夾數字的識別碼（機台、批號樣式）也要在證據裡找得到：防它只寫在句子裡、沒列進 ids
     # 泛稱（HTTP2、v2 這類）不在證據裡也會被擋：樣式不合用就改 llm.id_pattern，設成空字串 = 關掉這一項
     if id_pattern:
@@ -232,9 +233,11 @@ def _planned_steps(answer: dict[str, Any]) -> list[tuple[str, Any]]:
         + [("alternative", item) for item in as_list(answer.get("alternatives"))[:MAX_ALTERNATIVES]]
 
 
-def _graded_steps(planned: list[tuple[str, Any]], proof: Grounding, evidence: dict[str, Any], unknown: list[Any]) -> list[dict[str, Any]]:
-    """每一步檢查憑據、判依據等級：[{source, role, grade, reason}]。找不到憑據的：鏈的第一步加進 unknown（整份不採用），
-    其餘只拿掉那一個。鏈照模型給的因果順序，不重排；別的解釋照等級排（穩定排序）。"""
+def _graded_steps(planned: list[tuple[str, Any]], proof: Grounding, evidence: dict[str, Any], unknown: list[Any],
+                  id_pattern: str = DEFAULT_ID_PATTERN) -> list[dict[str, Any]]:
+    """每一步檢查憑據、判依據等級：[{source, role, grade, reason, action}]。找不到憑據的：鏈的第一步加進 unknown（整份不採用），
+    其餘只拿掉那一個。鏈照模型給的因果順序，不重排；別的解釋照等級排（穩定排序）。
+    action 是針對這一步的建議（選填，截到 ACTION_CHARS 個字）：夾了證據裡找不到的識別碼就只清掉這一步的 action，這一步照留。"""
     candidates: list[dict[str, Any]] = []
     for rank, (role, item) in enumerate(planned):
         name = str(item.get("system") or "" if isinstance(item, dict) else "").strip()
@@ -246,28 +249,13 @@ def _graded_steps(planned: list[tuple[str, Any]], proof: Grounding, evidence: di
             continue        # 其餘的：只拿掉這一個，其他照用
         # 模型自己說這一步是推測的（證據沒有直接寫）：不管那個系統有多少證據，這一步就是推測
         inferred = str(item.get("kind") or "").strip().lower() == "inference"
+        action = " ".join(item["action"].split()) if isinstance(item.get("action"), str) else ""
+        if id_pattern and any(token not in proof.corpus for token in re.findall(id_pattern, action)):
+            action = ""
         candidates.append({"source": name, "role": role, "grade": "inference" if inferred else evidence_grade(name, evidence),
-                           "reason": " ".join(str(item.get("what") or "").split())})
+                           "reason": " ".join(str(item.get("what") or "").split()), "action": action[:ACTION_CHARS]})
     return [c for c in candidates if c["role"] == "chain"] + sorted((c for c in candidates if c["role"] == "alternative"),
                                                                    key=lambda c: GRADES.index(c["grade"]))
-
-
-MAX_ACTIONS = 3        # 註記上最多列幾條下一步建議（版面的上限）
-ACTION_CHARS = 120     # 每條建議最多幾個字
-
-
-def read_actions(text: str, evidence: dict[str, Any], *, id_pattern: str = DEFAULT_ID_PATTERN) -> list[str]:
-    """LLM 回答裡的下一步建議（actions）：最多 MAX_ACTIONS 條，每條截到 ACTION_CHARS 個字。選填，沒有就是空的。
-    建議裡出現機台、批號樣式的識別碼，一樣要在證據裡找得到；找不到的那一條拿掉（不因此退回整份分析）。
-    這些只是寫在註記上給人看的文字：程式不會執行，也不會拿它去觸發修復流程。"""
-    raw = parse_answer(text).get("actions")
-    corpus = json.dumps(evidence, ensure_ascii=False)
-    out = []
-    for item in raw if isinstance(raw, list) else []:
-        line = " ".join(str(item).split()) if isinstance(item, str) else ""
-        if line and not (id_pattern and any(token not in corpus for token in re.findall(id_pattern, line))):
-            out.append(line[:ACTION_CHARS])
-    return out[:MAX_ACTIONS]
 
 
 @dataclass(frozen=True)
@@ -275,8 +263,7 @@ class Analysis:
     line: str          # 註記的「根因分析」那一行：[LLM 推論] … 或 [未經分析] …
     analyzed: bool     # 是不是通過檢查的 LLM 推論
     reason: str        # 沒通過的原因
-    chain: list[dict[str, Any]]   # 因果鏈與別的解釋：[{source, role, grade, reason}]（reason 截到 max_summary_chars）；沒有就是空的
-    next_steps: list[str] = ()    # 下一步建議（read_actions）；沒有就是空的
+    chain: list[dict[str, Any]]   # 因果鏈與別的解釋：[{source, role, grade, reason, action}]（reason 截到 max_summary_chars）；沒有就是空的
     failure: str = ""  # 沒有分析的話是哪一種：unreachable（連不上、逾時、回錯誤碼）／rejected（有回答但沒通過檢查）；其餘是空的
 
 
@@ -301,5 +288,4 @@ def analyze_full(incident: Incident, evidence: dict[str, Any], *, api_url: str, 
         # 連不上、逾時、回 4xx／5xx 是「LLM 不通」；其餘是它有回答、但格式不對或沒通過幻覺檢查
         return Analysis(fallback, False, reason, [], failure="unreachable" if isinstance(e, httpx.HTTPError) else "rejected")
     return Analysis(f"[LLM 推論] {summary}", True, "",
-                    [{**step, "reason": step["reason"][:options.max_summary_chars]} for step in candidates],
-                    read_actions(answer, evidence, id_pattern=options.id_pattern))
+                    [{**step, "reason": step["reason"][:options.max_summary_chars]} for step in candidates])

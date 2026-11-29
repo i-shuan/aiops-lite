@@ -27,7 +27,6 @@ from typing import Any
 
 import httpx
 
-from src import report
 from src.grouping import Incident
 from src.times import iso_seconds
 
@@ -64,17 +63,17 @@ def incident_payload(incident: Incident, grafana_url: str, event: str) -> dict[s
     alerts = sorted(({"fingerprint": fp, "rule_uid": m["rule_uid"], "title": m["title"], "service": m["service"],
                       "severity": m["severity"], "status": m["status"], "starts_at": _iso(m["starts_at"])}
                      for fp, m in incident.signals.items()), key=lambda a: (a["starts_at"] or "", a["fingerprint"]))
-    return {"schema": "aiops-lite.incident.v3", "event": event,   # v3：candidates 換成 chain（由原因到現象）與 alternatives
+    step = lambda s: {"system": s["source"], "what": s["reason"], "grade": s["grade"], "action": s.get("action", "")}
+    return {"schema": "aiops-lite.incident.v4", "event": event,   # v4：每一步是物件，建議（action）綁在那一步上；拿掉 suggestions
             "incident": {"uid": incident.uid, "status": incident.status, "severity": incident.severity, "services": incident.services,
                          "started_at": _iso(incident.started_at), "ended_at": _iso(incident.ended_at),
                          "alert_count": incident.alert_count, "alerts": alerts},
-            # analyzed=false 時 summary 是原始摘要（[未經分析]），chain 與 alternatives 是空的。
-            # chain 是因果鏈的每一步（由原因到現象），每一步結尾的括號是程式判定的依據等級（不是機率）；alternatives 是別的解釋
+            # analyzed=false 時 summary 是原始摘要（[未經分析]），chain 與 alternatives 是空的。chain 是因果鏈的每一步（由原因到現象），
+            # alternatives 是別的解釋；每一項是 {system, what, grade（direct／indirect／inference：程式判定的依據等級，不是機率）,
+            # action（LLM 針對這一步的建議，只是給人看的文字：下游不應該拿它自動執行任何操作；沒有就是空字串）}
             "root_cause": {"analyzed": incident.analyzed, "summary": incident.summary,
-                           "chain": [report.step_text(s) for s in incident.chain if s.get("role") != "alternative"],
-                           "alternatives": [report.step_text(s) for s in incident.chain if s.get("role") == "alternative"],
-                           # LLM 建議值班人員接著確認或處理什麼。只是給人看的文字：下游不應該拿它自動執行任何操作
-                           "suggestions": report.actions_body(incident.next_steps)},
+                           "chain": [step(s) for s in incident.chain if s.get("role") != "alternative"],
+                           "alternatives": [step(s) for s in incident.chain if s.get("role") == "alternative"]},
             "evidence": incident.evidence_note,
             "grafana": {"url": grafana_url, "annotation_id": incident.annotation_id, "tag": f"aiops-incident:{incident.uid}"}}
 

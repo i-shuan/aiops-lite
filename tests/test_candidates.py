@@ -55,8 +55,8 @@ def test_candidates_get_the_grade_the_evidence_supports_whatever_score_the_model
     assert [(c["source"], c["grade"]) for c in got] == [("mq-broker", "direct"), ("cim-eap", "direct"), ("amhs-mcs", "direct")]
     assert all("confidence" not in c for c in got)
     assert [c["role"] for c in got] == ["chain", "alternative", "alternative"]
-    assert report.chain_text(got).splitlines() == ["經過｜mq-broker：它的錯誤日誌寫 consumer lag（直接證據）",
-                                                   "另一種可能｜cim-eap：T3 逾時（直接證據）", "另一種可能｜amhs-mcs：只是下游（直接證據）"]
+    assert report.chain_text(got).splitlines() == ["• mq-broker：它的錯誤日誌寫 consumer lag（直接證據）",
+                                                   "• [另一種可能] cim-eap：T3 逾時（直接證據）", "• [另一種可能] amhs-mcs：只是下游（直接證據）"]
 
 
 def test_a_system_known_only_from_a_relation_is_a_guess_even_as_the_first_step(fake):
@@ -66,7 +66,7 @@ def test_a_system_known_only_from_a_relation_is_a_guess_even_as_the_first_step(f
     _summary, got = rca.read_answer(answer(("erp-core", 95, "它在上游"), ("amhs-mcs", 1, "只是下游"), ("mq-broker", 95, "有錯誤日誌")), ev)
     assert [(c["source"], c["role"], c["grade"]) for c in got] == [("erp-core", "chain", "inference"), ("amhs-mcs", "alternative", "direct"),
                                                                     ("mq-broker", "alternative", "direct")]
-    assert report.chain_text(got).splitlines()[0] == "經過｜erp-core：它在上游（推測）"
+    assert report.chain_text(got).splitlines()[0] == "• erp-core：它在上游（推測）"
 
 
 def test_with_only_alerts_every_candidate_is_a_guess(fake):
@@ -155,11 +155,11 @@ def test_the_old_answer_format_is_no_longer_read(fake):
 def test_annotation_lists_causes_under_the_analysis_line_and_escapes_them():
     inc = incident()
     inc.summary = "[LLM 推論] 最可能是 mq-broker"
-    inc.candidates = "經過｜mq-broker：<b>磁碟滿</b>（直接證據）\n↳ cim-eap：只是下游（推測）"
+    inc.candidates = "• mq-broker：<b>磁碟滿</b>（直接證據）\n• cim-eap：只是下游（推測）"
     inc.evidence_note = "證據｜已有告警 3 筆；沒接呼叫鏈"
     l1, l2, c1, c2, proof, last = report.render(inc, "http://g", "Asia/Taipei")["text"].split("<br>")
     assert l2 == "根因分析｜[LLM 推論] 最可能是 mq-broker"
-    assert c1 == "經過｜mq-broker：&lt;b&gt;磁碟滿&lt;/b&gt;（直接證據）" and c2 == "↳ cim-eap：只是下游（推測）"
+    assert c1 == "• mq-broker：&lt;b&gt;磁碟滿&lt;/b&gt;（直接證據）" and c2 == "• cim-eap：只是下游（推測）"
     assert proof == "證據｜已有告警 3 筆；沒接呼叫鏈" and "台灣時間" in last   # 證據只有一行，放在列點之後
 
 
@@ -179,9 +179,9 @@ def test_a_round_stores_the_causes_and_writes_them_to_grafana(world):  # noqa: F
     w.receive("firing_mq", "firing_cim")
     assert w.run(60, llm=transport)["status"] == "ok"
     [inc] = rows(w, dbmod.incidents)
-    assert inc["candidates"].splitlines() == ["經過｜mq-broker：它的錯誤日誌寫 consumer lag exceeded（直接證據）", "另一種可能｜cim-eap：下游（直接證據）"]
+    assert inc["candidates"].splitlines() == ["• mq-broker：它的錯誤日誌寫 consumer lag exceeded（直接證據）", "• [另一種可能] cim-eap：下游（直接證據）"]
     note = w.fake.annotations[inc["annotation_id"]]["text"]
-    assert note.index("根因分析｜") < note.index("<br>經過｜mq-broker：") < note.index("<br>另一種可能｜cim-eap：") < note.index("<br>證據｜已有")
+    assert note.index("根因分析｜") < note.index("<br>• mq-broker：") < note.index("<br>• [另一種可能] cim-eap：") < note.index("<br>證據｜已有")
     assert note.count("證據｜") == 1   # 證據只佔一行
     assert "就算只有告警，也要" in calls[0]["messages"][0]["content"]
 
@@ -277,51 +277,71 @@ def test_a_cause_the_model_marks_as_inferred_is_a_guess_whatever_evidence_the_sy
     assert [(c["source"], c["role"], c["grade"]) for c in candidates] == [
         ("instana-agent", "chain", "inference"), ("MariaDb", "alternative", "direct"), ("db-host", "alternative", "direct")]
     assert report.chain_text(candidates).splitlines() == [
-        "經過｜instana-agent：也可能是感測器的帳密設定錯了，日誌沒有寫（推測）",
-        "另一種可能｜MariaDb：日誌直接寫 Cannot connect to MariaDb（直接證據）",
-        "另一種可能｜db-host：主機可能關機了（直接證據）"]
+        "• instana-agent：也可能是感測器的帳密設定錯了，日誌沒有寫（推測）",
+        "• [另一種可能] MariaDb：日誌直接寫 Cannot connect to MariaDb（直接證據）",
+        "• [另一種可能] db-host：主機可能關機了（直接證據）"]
 
 
 def test_answers_without_the_kind_field_keep_working_and_the_prompt_asks_for_why():
     ev = field_evidence("Cannot connect to MariaDb at db-host:3306")
     no_kind = json.dumps({"summary": "連不上 MariaDb", "chain": [{"system": "MariaDb", "what": "日誌寫的"}]}, ensure_ascii=False)
     _s, candidates = rca.read_answer(no_kind, ev)                       # 自訂提示詞可能沒有 kind
-    assert candidates == [{"source": "MariaDb", "role": "chain", "grade": "direct", "reason": "日誌寫的"}]
+    assert candidates == [{"source": "MariaDb", "role": "chain", "grade": "direct", "reason": "日誌寫的", "action": ""}]
     for part in ("為什麼會發生", "kind", "inference", "不要給分數", "由程式照證據判定", "不要只寫哪個系統是源頭", "有多少證據就分析多少"):
         assert part in rca.SYSTEM_PROMPT
     assert "confidence" not in rca.SYSTEM_PROMPT and "信心" not in rca.SYSTEM_PROMPT
 
 
-# ── 下一步建議：LLM 寫給值班人員看的文字，程式不會執行（使用者要求，2026-11-27）──
+# ── 建議綁在每一步上：值班人員看到哪一條原因，就看到針對它的建議（2026-11-29 起；原本是底下另一行「下一步建議｜…」）──
 
 def with_actions(*actions):
-    return json.dumps({"summary": "instana-agent 的感測器連不上 MariaDb", "systems": [], "ids": [], "actions": list(actions),
-                       "chain": [{"system": "MariaDb", "kind": "evidence", "what": "日誌寫 Cannot connect to MariaDb"}]}, ensure_ascii=False)
+    """鏈的第一步是 MariaDb，別的解釋是 instana-agent；actions 依序是這兩步的建議（None＝那一步沒寫）。"""
+    steps = [{"system": "MariaDb", "kind": "evidence", "what": "日誌寫 Cannot connect to MariaDb"},
+             {"system": "instana-agent", "kind": "inference", "what": "也可能是帳密設定錯了"}]
+    for step, action in zip(steps, actions):
+        if action is not None:
+            step["action"] = action
+    return json.dumps({"summary": "instana-agent 的感測器連不上 MariaDb", "systems": [], "ids": [], "chain": steps[:1],
+                       "alternatives": steps[1:]}, ensure_ascii=False)
 
 
-def test_next_steps_are_listed_cut_and_limited():
+def test_each_step_carries_its_own_suggestion_written_right_after_it():
     ev = field_evidence("Cannot connect to MariaDb at db-host:3306")
-    steps = rca.read_actions(with_actions("確認 db-host:3306 的 MariaDb 有沒有在聽連線", "  檢查 instana-agent 的\n感測器帳密  ", "x" * 500, "第四條"), ev)
-    assert steps[:2] == ["確認 db-host:3306 的 MariaDb 有沒有在聽連線", "檢查 instana-agent 的 感測器帳密"]
-    assert len(steps) == rca.MAX_ACTIONS and len(steps[2]) == rca.ACTION_CHARS
-    assert report.actions_text(steps[:2]) == "下一步建議｜1) 確認 db-host:3306 的 MariaDb 有沒有在聽連線；2) 檢查 instana-agent 的 感測器帳密"
-    assert report.actions_text([]) == ""
-    for missing in (json.dumps({"summary": "x"}), with_actions(), json.dumps({"summary": "x", "actions": "重啟"}), with_actions(7, None, "")):
-        assert rca.read_actions(missing, ev) == []                       # 選填：沒有、不是清單、不是文字，都當成沒有
+    _s, steps = rca.read_answer(with_actions("確認 db-host:3306 的 MariaDb 有沒有在聽連線", "  檢查 instana-agent 的\n感測器帳密  "), ev)
+    assert [(s["source"], s["action"]) for s in steps] == [("MariaDb", "確認 db-host:3306 的 MariaDb 有沒有在聽連線"),
+                                                           ("instana-agent", "檢查 instana-agent 的 感測器帳密")]   # 空白整理過
+    assert report.chain_text(steps).splitlines() == [
+        "• MariaDb：日誌寫 Cannot connect to MariaDb（直接證據）→ 建議：確認 db-host:3306 的 MariaDb 有沒有在聽連線",
+        "• [另一種可能] instana-agent：也可能是帳密設定錯了（推測）→ 建議：檢查 instana-agent 的 感測器帳密"]
+    _s, long = rca.read_answer(with_actions("x" * 500), ev)
+    assert len(long[0]["action"]) == rca.ACTION_CHARS                  # 截到上限
+    for missing in ((), (None, None), (7, ["重啟"]), ("", "   ")):     # 選填：沒寫、不是文字、空白，都當成沒有建議
+        _s, steps = rca.read_answer(with_actions(*missing), ev)
+        assert [s["action"] for s in steps] == ["", ""]
+        assert "→ 建議" not in report.chain_text(steps)
 
 
-def test_a_step_that_names_equipment_not_in_the_evidence_is_dropped_but_the_analysis_stays():
+def test_a_suggestion_that_names_equipment_not_in_the_evidence_is_dropped_but_the_step_stays():
     ev = field_evidence("Cannot connect to MariaDb at db-host:3306")
     answer = with_actions("重啟機台 EQP-LITHO-11", "確認 db-host:3306 的連線")
-    assert rca.read_actions(answer, ev) == ["確認 db-host:3306 的連線"]   # 編出來的機台：那一條拿掉
-    summary, candidates = rca.read_answer(answer, ev)
-    assert summary and candidates                                        # 根因分析不受影響
-    assert rca.read_actions(answer, ev, id_pattern="") == ["重啟機台 EQP-LITHO-11", "確認 db-host:3306 的連線"]   # 關掉樣式檢查就不擋
+    summary, steps = rca.read_answer(answer, ev)
+    assert summary and [(s["source"], s["action"]) for s in steps] == [("MariaDb", ""), ("instana-agent", "確認 db-host:3306 的連線")]
+    _s, steps = rca.read_answer(answer, ev, id_pattern="")              # 關掉樣式檢查就不擋
+    assert steps[0]["action"] == "重啟機台 EQP-LITHO-11"
 
 
-def test_the_prompt_asks_for_concrete_reasons_and_concrete_next_steps():
-    for part in ("actions", "下一步建議", "它怎麼造成下一步", "證據為什麼比較不支持它", "不會被自動執行", "對任何事故都成立的話"):
+def test_the_old_separate_list_of_next_steps_is_no_longer_read():
+    ev = field_evidence("Cannot connect to MariaDb at db-host:3306")
+    old = json.dumps({"summary": "連不上 MariaDb", "chain": [{"system": "MariaDb", "what": "連不上"}], "actions": ["重啟 MariaDb"]},
+                     ensure_ascii=False)
+    _s, steps = rca.read_answer(old, ev)
+    assert steps[0]["action"] == "" and "重啟" not in report.chain_text(steps)
+
+
+def test_the_prompt_asks_for_concrete_reasons_and_a_concrete_suggestion_per_step():
+    for part in ("action", "針對這一步", "它怎麼造成下一步", "證據為什麼比較不支持它", "不會被自動執行", "對任何事故都成立的話"):
         assert part in rca.SYSTEM_PROMPT
+    assert '"actions"' not in rca.SYSTEM_PROMPT
 
 
 # ── 因果鏈：由原因到現象，兩端共同構成的問題不用硬選一個源頭（2026-11-28）──
@@ -341,9 +361,9 @@ def test_a_chain_keeps_its_causal_order_and_each_step_gets_its_own_grade():
     assert [(s["source"], s["role"], s["grade"]) for s in steps] == [
         ("MariaDb", "chain", "direct"), ("instana-agent", "chain", "direct"), ("instana-agent", "alternative", "inference")]
     assert report.chain_text(steps).splitlines() == [
-        "經過｜MariaDb：db-host:3306 的 MariaDb 不接受連線（直接證據）",
-        "↳ instana-agent：感測器連不上資料庫，一直重試並報錯（直接證據）",
-        "另一種可能｜instana-agent：也可能是感測器的帳密設定錯了（推測）"]
+        "• MariaDb：db-host:3306 的 MariaDb 不接受連線（直接證據）",
+        "• instana-agent：感測器連不上資料庫，一直重試並報錯（直接證據）",
+        "• [另一種可能] instana-agent：也可能是感測器的帳密設定錯了（推測）"]
     # 順序是模型說的因果順序：反過來寫，程式照樣不重排（等級高的不會被搬到前面）
     _s, reversed_steps = rca.read_answer(chain_answer("x", [("instana-agent", "先出事", "inference"), ("MariaDb", "後出事")]), ev)
     assert [(s["source"], s["grade"]) for s in reversed_steps] == [("instana-agent", "inference"), ("MariaDb", "direct")]

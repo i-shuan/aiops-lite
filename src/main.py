@@ -229,12 +229,12 @@ def _wait_out(inc: grouping.Incident, now: datetime) -> None:
     raw = report.failure_line(kind, inc.llm_failures, wait) if kind else f"[未經分析] {report.raw_summary(inc)}"
     # 剩幾分鐘每一輪都在變：失敗的說明只比是哪一種失敗，那個數字不同不算內容變了
     stable = lambda failure, text: ("failure", failure) if failure else ("text", text)
-    waiting = replace(inc, summary=raw, analyzed=False, chain=[], next_steps=[], failure_kind=kind)
+    waiting = replace(inc, summary=raw, analyzed=False, chain=[], failure_kind=kind)
     texts = report.notes(waiting)
-    if (stable(inc.failure_kind, inc.summary), inc.analyzed, inc.candidates, inc.evidence_note, inc.suggestions) != \
-            (stable(kind, raw), False, texts[0], texts[2], texts[1]):
-        inc.summary, inc.analyzed, inc.chain, inc.next_steps, inc.failure_kind = raw, False, [], [], kind
-        inc.candidates, inc.suggestions, inc.evidence_note = texts
+    if (stable(inc.failure_kind, inc.summary), inc.analyzed, inc.candidates, inc.evidence_note) != \
+            (stable(kind, raw), False, *texts):
+        inc.summary, inc.analyzed, inc.chain, inc.failure_kind = raw, False, [], kind
+        inc.candidates, inc.evidence_note = texts
         inc.changed, inc.annotated = True, False
     log.debug("事故 %s 的 LLM 分析退避中，%s 之前不再試", inc.uid, inc.llm_next_try.isoformat())
 
@@ -253,7 +253,7 @@ def _analyze(settings: Settings, db: Database, grafana: Grafana, inc: grouping.I
                 (graph.mentions(evidence["error_logs"], db.known_systems() | set(inc.services)), "log", [])):
             if pairs:
                 db.record_calls(pairs, source, now, settings.graph_retention_days, messaging)
-    before = (inc.summary, inc.analyzed, inc.evidence_note, inc.candidates, inc.suggestions)
+    before = (inc.summary, inc.analyzed, inc.evidence_note, inc.candidates)
     # 「證據」那幾行由程式從實際撈到的結果產生；同一份也交給 LLM，讓它講得出缺的是哪一種
     groups = report.overview(evidence, settings.log_fields, settings.evidence.error_levels)
     inc.evidence_brief = report.overview_brief(groups)   # 註記上只放一行；完整的說明交給 LLM
@@ -261,7 +261,7 @@ def _analyze(settings: Settings, db: Database, grafana: Grafana, inc: grouping.I
                            model=settings.llm_model, transport=llm_transport, options=settings.llm,
                            overview_text=report.overview_text(groups))
     inc.summary, inc.analyzed, reason = got.line, got.analyzed, got.reason
-    inc.chain, inc.next_steps, inc.failure_kind, inc.facts = list(got.chain), list(got.next_steps), "", []
+    inc.chain, inc.failure_kind, inc.facts = list(got.chain), "", []
     if can_analyze and inc.analyzed:
         if inc.llm_failures or inc.llm_next_try:
             inc.llm_failures, inc.llm_next_try, inc.changed = 0, None, True
@@ -274,8 +274,8 @@ def _analyze(settings: Settings, db: Database, grafana: Grafana, inc: grouping.I
         inc.failure_kind, inc.facts = got.failure, report.collected_facts(evidence)
         errors.append(f"事故 {inc.uid} 未經 LLM 分析（連續第 {inc.llm_failures} 次）：{reason}；{delay} 秒後再試")
     # 沒設定 LLM 不是故障：不算失敗、不退避，第 2 行是原始摘要
-    inc.candidates, inc.suggestions, inc.evidence_note = report.notes(inc)
-    if (inc.summary, inc.analyzed, inc.evidence_note, inc.candidates, inc.suggestions) != before:
+    inc.candidates, inc.evidence_note = report.notes(inc)
+    if (inc.summary, inc.analyzed, inc.evidence_note, inc.candidates) != before:
         inc.changed, inc.annotated = True, False
 
 
