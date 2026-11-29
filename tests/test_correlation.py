@@ -215,6 +215,36 @@ def test_long_traces_keep_failed_spans_first_and_other_ways_to_mark_failure_are_
     assert gather.summarize_trace({"traceID": "t2", "spans": [], "processes": {}}, "t2", gather.EvidenceLimits()) is None
 
 
+
+def test_server_address_names_the_next_hop_only_on_an_outgoing_span_whose_target_has_no_instrumentation():
+    """OTel 自動埋點預設不帶 peer.service，只帶 server.address（2026-11-29 的三情境實測：SqlClient 的 span、RabbitMQ 的 producer span）。
+    往外呼叫（client／producer）而且底下沒有子 span 的那一段，server.address 就是下一站；其他段的不用（server span 上是自己的主機名稱，
+    對方有埋點時常是 FQDN 或 IP）。對 FQDN／IP 跟系統名稱對不上的情況沒有處理：照實寫在 README 的已知限制。"""
+    def span(sid, parent, service, kind, tags):
+        return {"spanID": sid, "operationName": sid, "processID": service, "startTime": 1000, "duration": 1000,
+                "references": [{"refType": "CHILD_OF", "spanID": parent, "traceID": "t1"}] if parent else [],
+                "tags": [{"key": k, "type": "string", "value": v} for k, v in {"span.kind": kind, **tags}.items()]}
+
+    err = {"otel.status_code": "ERROR"}
+    spans = [span("in", None, "web-portal", "server", {"server.address": "portal.corp", **err}),
+             span("out", "in", "web-portal", "client", {"server.address": "mes-api.corp.svc", **err}),     # 對方有埋點：底下有子 span
+             span("api", "out", "mes-api", "server", {"server.address": "mes-api.corp.svc", **err}),
+             span("sql", "api", "mes-api", "client", {"server.address": "mes-db", "db.system": "mssql", **err}),   # 沒埋點的資料庫
+             span("pub", "api", "mes-api", "producer", {"server.address": "mq-broker"})]                   # 送出去的訊息，成功
+    trace = {"traceID": "t1", "spans": spans, "processes": {"web-portal": {"serviceName": "web-portal"}, "mes-api": {"serviceName": "mes-api"}}}
+    chain = gather.summarize_trace(trace, "t1", gather.EvidenceLimits())
+    shown = {row["span"]: row.get("attributes", {}).get("server.address") for row in chain["spans"]}
+    assert shown == {"in": None, "out": None, "api": None, "sql": "mes-db", "pub": "mq-broker"}
+    assert chain["systems"] == ["mes-api", "mes-db", "mq-broker", "web-portal"]
+    ev = {"call_chains": [chain]}
+    assert set(gather.calls_in(ev)) == {("web-portal", "mes-api"), ("mes-api", "mes-db"), ("mes-api", "mq-broker")}
+    assert set(gather.calls_in(ev, failed_only=True)) == {("web-portal", "mes-api"), ("mes-api", "mes-db")}   # 訊息有送到：不能拿來合併
+    assert gather.evidence_grade("mes-db", ev) == "direct" and gather.evidence_grade("mq-broker", ev) == "indirect"
+    with_peer = span("sql", "api", "mes-api", "client", {"peer.service": "mes-db-primary", "server.address": "10.0.0.5", **err})
+    trace["spans"][3] = with_peer                                                                        # 有 peer.service 就用它
+    assert ("mes-api", "mes-db-primary") in gather.calls_in({"call_chains": [gather.summarize_trace(trace, "t1", gather.EvidenceLimits())]})
+
+
 # ── 進 LLM 與幻覺檢查 ──
 
 def test_prompt_gains_the_two_packs_only_when_there_is_something_to_show(fake):
