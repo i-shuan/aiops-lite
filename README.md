@@ -373,8 +373,8 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 | 錯誤在告警前就停了、去重留下偶然的數字 + 真的 LLM | VictoriaLogs、Elasticsearch | 兩種來源都找到「TC-4 讀取逾時，比時間窗早 22 分鐘」，LLM 把它列為推測並建議先查那支感測器（之前註記寫的是「一筆日誌都沒有，檢查日誌有沒有送進來」）；逾時錯誤附上 active sessions 的範圍 0～24，LLM 不再照著「0」下建議 |
 | 因果鏈的完整流程 + 真的 LLM | Grafana 13.0.7、Tempo、VictoriaLogs | Webhook 進來到註記寫回：eap 經訊息佇列發事件、service-b 處理失敗，註記是「經過｜service-b：…（直接證據）」「另一種可能｜eap：…（推測）」。另外各問 3 次：熔斷、金鑰被拒兩題每次都把兩端寫進鏈裡；互相指名那題有一次因為模型把兩個系統寫成一個名稱而被退回；在提示詞加了「一步只寫一個系統」之後單獨再問 10 次，沒有一次被退回 |
 | LLM 不通的版面、出口的佔位與重送 | 假的 HTTP 端點 | 照設計 |
-| 證據層的最壞情境（2026-11-29） | Grafana 13.0.7 ＋ VictoriaLogs v1.17.0／Elasticsearch 8.19.23，不經 LLM | 20 個系統收斂成一張事故、10,010 筆日誌（一個服務 9,000 筆同一種錯誤、5 個低頻服務各 2 筆、1,000 筆長 stack trace／巢狀 JSON／UUID 與 IP）、1,000 條學到的關係：VictoriaLogs 8 個請求 286 毫秒、Elasticsearch 8 個請求 555 毫秒（含學到的關係、收證據、證據概況、組提示詞）；5 個低頻服務都留下；關係只給 20 條；提示詞約 1.7 萬字元（估計約 5 千 token）。2,003 個詞的次數比較查詢兩種資料庫都收（13～32 毫秒）。每一輪記下 1,000 條關係：SQLite 0.16～0.4 秒、PostgreSQL 16 0.6～1.3 秒。壓測與邊界在 `tests/test_stress_evidence_graph.py` |
-| 自動測試 | SQLite、PostgreSQL 16 | 453 個（另有 4 個標成已知的坑）；Grafana、各資料庫的回應都是實際錄下來的（`tests/fixtures/grafana13/`） |
+| 證據層的最壞情境（2026-11-29） | Grafana 13.0.7 ＋ VictoriaLogs v1.17.0／Elasticsearch 8.19.23，不經 LLM | 20 個系統收斂成一張事故、10,010 筆日誌（一個服務 9,000 筆同一種錯誤、5 個低頻服務各 2 筆、1,000 筆長 stack trace／巢狀 JSON／UUID 與 IP）、1,000 條學到的關係：VictoriaLogs 8 個請求 286 毫秒、Elasticsearch 8 個請求 555 毫秒（含學到的關係、收證據、證據概況、組提示詞）；5 個低頻服務都留下；關係只給 20 條；提示詞約 1.7 萬字元（估計約 5 千 token）。2,003 個詞的次數比較查詢兩種資料庫都收（13～32 毫秒）。每一輪記下 1,000 條關係：SQLite 0.16～0.4 秒、PostgreSQL 16 0.6～1.3 秒。壓測與邊界在 `tests/test_stress_evidence_graph.py`。壓測找到的四個坑同一天修掉（指標資料源不通時第一個失敗就停：120 個請求 → 3 個；截 span 時先留入口與源頭的失敗點；關係先取 500 條候選再照延遲排；證據概況「其中 N 條有延遲」只數前面數的那幾條），修完重跑：271／545 毫秒，提示詞大小不變 |
+| 自動測試 | SQLite、PostgreSQL 16 | 457 個；Grafana、各資料庫的回應都是實際錄下來的（`tests/fixtures/grafana13/`） |
 
 **沒測過的**：現場的資料與日誌；映像檔與實際部署到叢集；公司 Grafana 的權限與版本；叢集版或有認證的 Victoria、Elasticsearch、Tempo；
 內部 LLM；真的告警中心與 Conductor（兩個出口的格式都是自訂的）；查詢在大量資料上的耗時；現場 Tempo 有沒有開 service graph、日誌有沒有帶 trace id。
@@ -391,11 +391,8 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 - VictoriaTraces 的 service graph 沒有延遲與失敗數，只能當線索、不能拿來合併；它回報的呼叫次數會重複計算，所以不用。
 - 錯誤與警告共用 `logs.max_hits`：警告很多時最新的那一批可能大半是警告，較早的錯誤靠「各系統最早的幾筆」補。
 - 時間線靠各系統的時間戳排序，沒有對時的話先後可能是錯的；指標走勢的基準是事故前的中位數，事故前就在爬升的序列倍數會偏小。
-- **壓測找到、還沒修的**（`tests/test_stress_evidence_graph.py` 用 xfail 標著）：
-  - 一個系統連了超過 20 條關係時，給 LLM 的 20 條是「最近看到的」，不一定是延遲變最多的（`db.calls_touching` 在 SQL 先截，`graph.prune` 只能在那 20 條裡排）。
-  - 指標資料源整個卡住時，每條查詢 × 每個系統都各自重試到逾時（`evidence/collect.py` 的 `_collect_metrics`）：20 個系統、2 條查詢、逾時 30 秒時，一張事故要卡約 1 小時，`/healthz` 10 分鐘就回 503。日誌、Trace、service graph 都是第一個失敗就停，一個來源最多卡約 92 秒（3 次 × 30 秒＋退避）。
-  - 一條 Trace 失敗的 span 比 `traces.max_spans`（30）還多時，照開始時間取前面的：錯誤一層層往上傳時，最底下的源頭會被截掉，依據等級與 `[未經分析]` 的「呼叫鏈停在」都少了它（`evidence/traceprep.py` 的 `summarize_trace`）。
-  - 證據概況的「其中 N 條有延遲與基線」數的是全部的邊，可能比前面「這些系統之間的關係邊 M 條」還多（`report.py` 的 `overview`）。
+- 一個系統連的關係超過 500 條時（`main.RELATION_CANDIDATES`，未驗證泛化），超過的照「最近看到」截掉，排不進延遲的排序；一條 Trace 的源頭失敗點比 `traces.max_spans` 還多時照開始時間取前面的。
+- 任何一個來源整個不通時，一張事故在那個來源上最多等約 92 秒（3 次 × `grafana.timeout_seconds` 30 秒＋退避）；四個來源同時不通約 6 分鐘，還在 `/healthz` 的 10 分鐘內。
 - 只認同一個 Grafana 組織、一個副本；Tempo 收到 Trace 後要 8～40 秒才搜得到（用編號取則立刻取得到）。
 
 ## 15. 檔案
@@ -403,9 +400,9 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 | 檔案 | 行數 | 職責 |
 | --- | --- | --- |
 | `src/server.py` | 219 | 收 Webhook、debounce、單一工作執行緒、`/healthz` |
-| `src/main.py` | 328 | 一輪的流程 |
+| `src/main.py` | 337 | 一輪的流程 |
 | `src/config.py` | 464 | 讀 `config.yaml`（嚴格檢查；一般設定照 `FIELDS` 表） |
-| `src/grafana.py` | 212 | 解析 Webhook、對 Grafana 的 HTTP、資料源代理的通道（`DatasourceProxy`）、指標查詢、註記 |
+| `src/grafana.py` | 217 | 解析 Webhook、對 Grafana 的 HTTP、資料源代理的通道（`DatasourceProxy`）、指標查詢、註記 |
 | `src/logs.py` | 287 | 日誌來源的介面 `LogStore` 與兩種實作，同一種形狀 |
 | `src/traces.py` | 164 | Trace 來源的介面 `TraceStore` 與兩種實作，統一成 Jaeger 的形狀 |
 | `src/graph.py` | 206 | service graph（含延遲邊列表）、日誌指名、子圖裁切 `prune`；只提供事實 |
@@ -413,12 +410,12 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 | `src/promql.py` | 71 | 時間窗 `Window`、PromQL 組裝、捨入、倍數（純函式） |
 | `src/grouping.py` | 189 | 收斂、結案、哪些連結可以合併（`failing_links`）（純函式） |
 | `src/evidence/__init__.py` | 21 | 對外匯出的名稱（`from src import evidence as gather`） |
-| `src/evidence/collect.py` | 446 | 對來源發查詢、組成一包證據、找失敗的 Trace |
+| `src/evidence/collect.py` | 452 | 對來源發查詢、組成一包證據、找失敗的 Trace |
 | `src/evidence/logprep.py` | 150 | 日誌的前處理（純函式） |
-| `src/evidence/traceprep.py` | 104 | 呼叫鏈的前處理（純函式） |
+| `src/evidence/traceprep.py` | 106 | 呼叫鏈的前處理（純函式） |
 | `src/evidence/grade.py` | 43 | 依據等級的判定（純函式） |
 | `src/rca.py` | 305 | 組提示詞、呼叫 LLM、檢查回答、下一步建議（不排版） |
-| `src/report.py` | 293 | 註記上每一行的寫法與整份註記的組裝、證據概況；結構化的分析結果 → 文字只在 `notes()` |
+| `src/report.py` | 295 | 註記上每一行的寫法與整份註記的組裝、證據概況；結構化的分析結果 → 文字只在 `notes()` |
 | `src/outputs.py` | 161 | 事故 API、修復請求（佔位、不重送、重試） |
 | `src/db.py` | 291 | 建表與自動補欄位 |
 

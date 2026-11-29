@@ -54,7 +54,7 @@ server（HTTP 服務與排程；流程只呼叫 main 的那一輪，另外直接
 | `src/server.py` | 收 Webhook（Bearer 驗證、先落地再回 200）、debounce、單一工作執行緒、`/healthz` |
 | `src/main.py` | 「一輪」的流程 |
 | `src/config.py` | 讀 `config.yaml`（嚴格檢查）：`Settings`、一般設定的對照表 `FIELDS`（欄位、區段、鍵、型別、範圍）與 `from_dict` |
-| `src/grafana.py` | 解析 Webhook、對 Grafana 的 HTTP（重試、錯誤訊息）、資料源代理的通道（`Channel`／`DatasourceProxy`：代理路徑的前綴只寫在這裡）、指標查詢、註記 |
+| `src/grafana.py` | 解析 Webhook、對 Grafana 的 HTTP（重試、錯誤訊息；重試後還是不通丟 `GrafanaUnreachable`：要對同一個來源連發很多條查詢的地方看到它就停，不准每一條都再等一次逾時）、資料源代理的通道（`Channel`／`DatasourceProxy`：代理路徑的前綴只寫在這裡）、指標查詢、註記 |
 | `src/logs.py` | 日誌來源的介面（`LogStore`）與兩種實作（VictoriaLogs、Elasticsearch）：同一組方法，回同一種形狀 |
 | `src/traces.py` | Trace 來源的介面（`TraceStore`）與兩種實作（VictoriaTraces、Tempo）：同一組方法，回同一種形狀（Jaeger 的） |
 | `src/graph.py` | 系統之間的關係。查詢與算術：讀 Tempo 的 service graph（含延遲邊列表：事故期間與事故前的請求量、失敗率、p95、平均）、從日誌找提到的系統（只提供事實，要不要合併由 `grouping.failing_links` 決定）；子圖裁切：`prune`（兩跳、排序、上限，純函式）。格式化給 LLM 在 `evidence.relation` |

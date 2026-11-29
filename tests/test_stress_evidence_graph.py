@@ -4,11 +4,11 @@
 VictoriaLogs 慢）。這裡的耗時上限只是「不會卡死」的防呆，抓的是數量級（演算法退化成平方、正規式回溯），不是效能數字。
 對真的 Grafana＋VictoriaLogs／Elasticsearch 跑同樣的最壞情境，數字記在 README 第 13 節。
 
-已知的坑用 xfail(strict=True) 標出來（照實失敗；修好時 pytest 會提醒把標記拿掉）：
-  - 中心節點連了超過 20 條關係時，給 LLM 的 20 條是「最近看到的」，不是「延遲變最多的」（db.calls_touching 在 SQL 先截）
-  - 指標資料源整個卡住時，每條查詢 × 每個系統都各自重試到逾時，沒有像日誌、Trace 一樣第一個失敗就停
-  - 證據概況的「其中 N 條有延遲與基線」算的是全部的邊，可能比前面的「這些系統之間的關係邊 M 條」還多
-  - 一條 Trace 失敗的 span 比 max_trace_spans 還多時，照開始時間取前面的：錯誤一層層往上傳時，最底下的源頭（origin）會被截掉
+壓測找到、2026-11-29 修掉的四個坑（測試留著防它們回來）：
+  - 中心節點連了超過 20 條關係時，延遲變最多的那一條進不了給 LLM 的 20 條（資料庫在 SQL 先照「最近看到」截 20 條）
+  - 指標資料源整個卡住時，每條查詢 × 每個系統都各自重試到逾時（20 個系統、2 條查詢是 120 個請求）
+  - 一條 Trace 失敗的 span 比 max_trace_spans 還多時，最底下的源頭（origin）被截掉
+  - 證據概況的「其中 N 條有延遲與基線」比前面的「關係邊 M 條」還多
 """
 from __future__ import annotations
 
@@ -102,7 +102,6 @@ def test_prune_takes_a_thousand_rows_without_duplicates_and_sorts_by_growth():
     assert ms < 500, ms
 
 
-@pytest.mark.xfail(strict=True, reason="已知的坑：db.calls_touching 在 SQL 照「最近看到」先截 20 條，prune 只能在這 20 條裡照延遲排")
 def test_the_slowest_edge_of_a_hub_reaches_the_llm(db_url):
     pairs = big_graph()
     database = Database(db_url)
@@ -284,7 +283,6 @@ def test_logs_timing_out_and_traces_failing_while_the_service_graph_works_is_rep
     assert "日誌查詢失敗" in report.overview_brief(groups) and "呼叫鏈查詢失敗" in report.overview_brief(groups)
 
 
-@pytest.mark.xfail(strict=True, reason="已知的坑：_collect_metrics 對每條查詢 × 每個系統各自重試到逾時，資料源卡住時沒有提早停")
 def test_a_hanging_metrics_datasource_is_given_up_after_the_first_failure():
     fake = FakeGrafana(shift=timedelta(0))
     attempts = []
@@ -297,8 +295,10 @@ def test_a_hanging_metrics_datasource_is_given_up_after_the_first_failure():
     g = Grafana("http://grafana.test", "t", transport=httpx.MockTransport(hanging), retries=2, retry_backoff_seconds=0.0)
     metrics = gather.MetricOptions(datasource_uid="vm", queries=(gather.MetricQuery("a", 'x{service="$service"}'),
                                                                  gather.MetricQuery("b", 'y{service="$service"}')))
-    gather.collect_evidence(incident(STORM_SYSTEMS), [], g, id_fields=[], now=NOW, metrics=metrics)
-    assert len(attempts) <= 3      # 現在是 120 次（2 條查詢 × 20 個系統 × 3 次）：逾時 30 秒時一張事故卡 1 小時
+    ev = gather.collect_evidence(incident(STORM_SYSTEMS), [], g, id_fields=[], now=NOW, metrics=metrics)
+    assert ev["sources"]["metrics"] == "failed" and any("其餘 39 條指標查詢這一輪沒有再試" in note for note in ev["notes"])
+    assert [name for name, _why in report.overview(ev, LogFields(), ERROR_LEVELS)["failed"]] == ["指標走勢"]
+    assert len(attempts) == 3      # 一條查詢重試 3 次就停。修之前是 120 次（2 條查詢 × 20 個系統 × 3 次）：逾時 30 秒時一張事故卡 1 小時
 
 
 def big_trace(spans: int) -> dict:
@@ -320,6 +320,7 @@ def test_a_huge_trace_is_cut_to_the_span_limit_with_short_errors(spans):
     assert all(len(s.get("error", "")) <= limits.max_message_chars for s in chain["spans"])
     # 入口與失敗的優先留：入口一段，其餘是失敗的（失敗的比上限多時照開始時間取前面的）
     assert sum(1 for s in chain["spans"] if s["status"] == "error") == min(spans // 50, limits.max_trace_spans - 1)
+    assert any(s.get("origin") for s in chain["spans"])                               # 源頭的失敗點沒有被截掉
     assert len(json_safe(chain)) < 20_000 and ms < 2000, ms
 
 
@@ -348,7 +349,6 @@ def test_the_worst_case_storm_fits_in_seconds_and_a_bounded_prompt(db_url):
     assert ms < 15_000, ms                                                           # 假的 Grafana 篩一萬筆的時間也算在裡面
 
 
-@pytest.mark.xfail(strict=True, reason="已知的坑：「其中 N 條有延遲與基線」數的是全部的邊，不是前面那 M 條")
 def test_the_overview_never_says_more_edges_have_latency_than_it_just_counted():
     fake = FakeGrafana(shift=timedelta(0))
     inc, edges, _metrics = no_trace_case(fake)                                       # 兩條都有延遲；兩端都在告警的只有 web-portal → mes-api
@@ -360,11 +360,11 @@ def test_the_overview_never_says_more_edges_have_latency_than_it_just_counted():
     assert timed <= counted, line
 
 
-@pytest.mark.xfail(strict=True, reason="已知的坑：traceprep.summarize_trace 照開始時間截失敗的 span，最底下的源頭（origin）會被截掉")
 def test_the_deepest_failure_survives_when_a_failure_propagates_through_many_spans():
     """60 層的呼叫，每一層都標成失敗（錯誤一路往上傳），只有最底下那一段是源頭。"""
     spans = [{"traceID": "t", "spanID": f"{i:016x}", "operationName": f"op{i}", "processID": "p0", "startTime": 1000 + i, "duration": 10,
               "references": [{"refType": "CHILD_OF", "spanID": f"{i - 1:016x}", "traceID": "t"}] if i else [],
               "tags": [{"key": "error", "value": "true"}]} for i in range(60)]
     chain = traceprep.summarize_trace({"traceID": "t", "spans": spans, "processes": {"p0": {"serviceName": "a"}}}, "t", gather.EvidenceLimits())
-    assert any(s.get("origin") for s in chain["spans"])
+    assert [s["span"] for s in chain["spans"] if s.get("origin")] == ["op59"]          # 最底下那一段
+    assert chain["spans"][0]["span"] == "op0" and len(chain["spans"]) == gather.EvidenceLimits().max_trace_spans   # 入口也在，總數照上限

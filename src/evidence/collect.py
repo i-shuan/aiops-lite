@@ -19,7 +19,7 @@ from src import promql
 from src.evidence.logprep import (count_ids, dig, earliest_patterns, group_by_pattern, merge_samples, message_of, number_ranges,
                                   pattern_words, patterns_to_compare, stamp, time_of)
 from src.evidence.traceprep import linked_spans, summarize_trace
-from src.grafana import Grafana, GrafanaError
+from src.grafana import Grafana, GrafanaError, GrafanaUnreachable
 from src.graph import EDGE_COUNTS, EDGE_FIELDS
 from src.grouping import Incident
 from src.logs import ERROR_LEVELS, MESSAGE_FIELD, TIME_FIELD, WARN_LEVELS, LogFields, LogStore
@@ -161,31 +161,37 @@ def summarize_series(points: list[tuple[datetime, float]], incident_start: datet
 def _collect_metrics(evidence: dict[str, Any], incident: Incident, grafana: Grafana, options: MetricOptions,
                      end: datetime) -> None:
     """指標走勢：對事故裡的每個系統跑設定的每條查詢，時間窗是事故開始前 lookback_minutes 到現在。
-    一條查詢失敗（語法錯、資料源連不上）只記進 notes，其他查詢照跑；查得到但這個系統沒有資料的不列、也不算錯。"""
+    一條查詢自己失敗（語法錯）只記進 notes，其他查詢照跑；查得到但這個系統沒有資料的不列、也不算錯。
+    **資料源不通（重試之後還是逾時、連不上、回 502 之類）就整個停**，剩下的不再查：跟日誌、Trace、service graph 一樣第一個不通就放棄。
+    不停的話每條查詢 × 每個系統都各等一次逾時（20 個系統、2 條查詢、逾時 30 秒要卡 1 小時），單一的工作執行緒整個卡住。"""
     start = incident.started_at - timedelta(minutes=options.lookback_minutes)
     failed: list[str] = []
-    for query in options.queries:
-        for service in incident.services:
-            if query.services and service not in query.services:
-                continue
-            expr = query.expr.replace(SERVICE_PLACEHOLDER, promql.string(service))
-            try:
-                series = grafana.query_range(options.datasource_uid, expr, start, end, options.step_seconds)
-            except GrafanaError as e:
-                log.warning("事故 %s 查不到指標「%s」（%s）：%s", incident.uid, query.name, service, e)
-                failed.append(f"{query.name}（{service}）")
-                continue
-            series = [s for s in series if s["points"]]
-            # 一條查詢回很多條序列時，留事故期間數值最大的幾條（沒有事故期間的點就看整段）
-            peak = lambda s: max((v for t, v in s["points"] if t >= incident.started_at), default=max(v for _t, v in s["points"]))
-            kept = sorted(series, key=peak, reverse=True)[:options.max_series]
-            for item in kept:
-                summary = summarize_series(item["points"], incident.started_at, options.max_points)
-                labels = {k: v for k, v in item["labels"].items() if k != "__name__"}
-                evidence["metrics"].append({"system": service, "metric": query.name, **({"labels": labels} if labels else {}),
-                                            **summary})
-            if len(series) > len(kept):
-                evidence["notes"].append(f"指標「{query.name}」（{service}）有 {len(series)} 條序列，只列數值最大的 {len(kept)} 條")
+    jobs = [(query, service) for query in options.queries for service in incident.services
+            if not query.services or service in query.services]
+    for done, (query, service) in enumerate(jobs):
+        expr = query.expr.replace(SERVICE_PLACEHOLDER, promql.string(service))
+        try:
+            series = grafana.query_range(options.datasource_uid, expr, start, end, options.step_seconds)
+        except GrafanaUnreachable as e:
+            log.warning("事故 %s 的指標資料源不通，剩下的 %d 條指標查詢不再試：%s", incident.uid, len(jobs) - done - 1, e)
+            failed.append(f"{query.name}（{service}）")
+            evidence["notes"].append(f"指標資料源不通（{query.name}／{service} 重試後仍失敗），其餘 {len(jobs) - done - 1} 條指標查詢這一輪沒有再試")
+            break
+        except GrafanaError as e:
+            log.warning("事故 %s 查不到指標「%s」（%s）：%s", incident.uid, query.name, service, e)
+            failed.append(f"{query.name}（{service}）")
+            continue
+        series = [s for s in series if s["points"]]
+        # 一條查詢回很多條序列時，留事故期間數值最大的幾條（沒有事故期間的點就看整段）
+        peak = lambda s: max((v for t, v in s["points"] if t >= incident.started_at), default=max(v for _t, v in s["points"]))
+        kept = sorted(series, key=peak, reverse=True)[:options.max_series]
+        for item in kept:
+            summary = summarize_series(item["points"], incident.started_at, options.max_points)
+            labels = {k: v for k, v in item["labels"].items() if k != "__name__"}
+            evidence["metrics"].append({"system": service, "metric": query.name, **({"labels": labels} if labels else {}),
+                                        **summary})
+        if len(series) > len(kept):
+            evidence["notes"].append(f"指標「{query.name}」（{service}）有 {len(series)} 條序列，只列數值最大的 {len(kept)} 條")
     evidence["sources"]["metrics"] = "ok" if evidence["metrics"] else ("failed" if failed else "empty")
     if failed:
         evidence["notes"].append(f"指標查詢失敗：{'、'.join(failed)}")
