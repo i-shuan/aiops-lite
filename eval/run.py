@@ -130,15 +130,15 @@ def _same_name(said: str, answer: str) -> bool:
     return strip(said) == strip(answer)
 
 
-def ask(evidence: dict, overview: str, scenario: dict, llm: dict) -> dict:
+def ask(evidence: dict, overview: str, scenario: dict, llm: dict, transport: httpx.BaseTransport | None = None) -> dict:
     """問一次並計分。回傳 {ok, why, source, grade, root, summary}。
 
     答案是某個系統：它要出現在因果鏈的某一步（不必是第一步：憑證與握手、逾時與熔斷這類問題是兩端共同構成的，
     硬要求誰排第一量到的是格式不是分析；它是不是第一步另外記在 root，只當參考）。只列在「另一種可能」不算。
     答案是「無法判定」：鏈上不能有依據等級是「直接證據」的步驟。重點字在摘要或任何一步、任何別的解釋的說明裡出現都算。
-    2026-11-28 以前的算法是「排第一的可能原因要是它」，數字不能直接比。"""
+    2026-11-28 以前的算法是「排第一的可能原因要是它」，數字不能直接比。transport 只是 HTTP 的注入點（測試用；預設真的連出去）。"""
     try:
-        raw = rca.call_llm(llm["url"], llm["key"], llm["model"], rca.build_prompt(evidence, overview), timeout=120)
+        raw = rca.call_llm(llm["url"], llm["key"], llm["model"], rca.build_prompt(evidence, overview), transport, timeout=120)
         summary, steps = rca.read_answer(raw, evidence)
     except Exception as e:   # 連線、格式、幻覺檢查沒過：都算這一次沒答對
         return {"ok": False, "why": f"{type(e).__name__}: {str(e).replace(llm['key'], '<key>')[:160]}", "source": None,
@@ -163,7 +163,7 @@ def ask(evidence: dict, overview: str, scenario: dict, llm: dict) -> dict:
             "count": len(chain), "candidates": listed + (f"｜另一種可能：{others}" if others else ""), "summary": summary}
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser()
     parser.add_argument("--label", default="run")
     parser.add_argument("--runs", type=int, default=3)
@@ -173,6 +173,11 @@ def main() -> int:
     parser.add_argument("--drop", default="", help="問之前從證據裡拿掉這些鍵（逗號分隔），例如 error_patterns,warnings")
     parser.add_argument("--out", default="")
     parser.add_argument("--show-prompt", action="store_true")
+    return parser
+
+
+def main() -> int:
+    parser = build_parser()
     args = parser.parse_args()
     env = os.environ
     llm = {"url": env.get("LLM_API_URL", "https://api.openai.com/v1"), "key": env["LLM_API_KEY"], "model": env["LLM_CHAT_MODEL"]}
