@@ -29,7 +29,7 @@ from src import graph, promql
 from src import logs as logstores
 from src import outputs as outlets
 from src import traces as tracestores
-from src.grafana import Grafana, GrafanaError
+from src.grafana import Grafana, GrafanaError, explore_url, metric_explore_query
 
 from src.config import ConfigError, Settings
 
@@ -220,6 +220,31 @@ def process(settings: Settings, *, now: datetime | None = None, grafana_transpor
     return summary
 
 
+MAX_EXPLORE_METRICS = 5   # 「快速檢視｜Metrics」最多放幾條查詢（設定的查詢 × 事故的系統）。網址長度的上限，未驗證泛化
+
+
+def explore_links(settings: Settings, grafana: Grafana, inc: grouping.Incident) -> list[tuple[str, str]]:
+    """註記上「快速檢視」那一行：有設定的來源各一個 Grafana Explore 連結，時間窗跟這張事故的證據一樣（結案的到結案時間，
+    還沒結案的到現在）。網址全部由程式照設定組，不經 LLM，也不打任何 API。"""
+    start = inc.started_at - timedelta(minutes=settings.evidence.window_padding_minutes)
+    end = inc.ended_at if inc.status == "closed" and inc.ended_at else None
+    out = []
+    logs, traces = log_store(settings, grafana), trace_store(settings, grafana)
+    if logs is not None:
+        out.append(("Logs", explore_url(settings.grafana_url, {"type": logs.explore_type, "uid": settings.logs_datasource_uid},
+                                        [logs.explore_query(inc.services)], start, end)))
+    if settings.metrics.datasource_uid and settings.metrics.queries:
+        exprs = [q.expr.replace(gather.SERVICE_PLACEHOLDER, promql.string(s)) for q in settings.metrics.queries for s in inc.services
+                 if not q.services or s in q.services][:MAX_EXPLORE_METRICS]
+        if exprs:
+            out.append(("Metrics", explore_url(settings.grafana_url, {"type": "prometheus", "uid": settings.metrics.datasource_uid},
+                                               [metric_explore_query(e) for e in exprs], start, end)))
+    if traces is not None:
+        out.append(("Traces", explore_url(settings.grafana_url, {"type": traces.explore_type, "uid": settings.traces_datasource_uid},
+                                          [traces.explore_query(inc.services, inc.trace_id)], start, end)))
+    return out
+
+
 def _wait_out(inc: grouping.Incident, now: datetime) -> None:
     """退避中：不查日誌、不打 LLM。摘要退回原始版本，但成員變了要跟著更新（誠實：沒有分析過）。
     註記上直接列的那幾行證據是上次收集的，照舊；只有第一行（哪些告警響了）跟著現在的成員更新。"""
@@ -262,6 +287,7 @@ def _analyze(settings: Settings, db: Database, grafana: Grafana, inc: grouping.I
                            overview_text=report.overview_text(groups))
     inc.summary, inc.analyzed, reason = got.line, got.analyzed, got.reason
     inc.chain, inc.failure_kind, inc.facts = list(got.chain), "", []
+    inc.trace_id = next((c["trace_id"] for c in evidence["call_chains"]), "")
     if can_analyze and inc.analyzed:
         if inc.llm_failures or inc.llm_next_try:
             inc.llm_failures, inc.llm_next_try, inc.changed = 0, None, True
@@ -293,9 +319,9 @@ def _write_out(settings: Settings, db: Database, grafana: Grafana, outputs: outl
         if inc.annotated:
             continue
         try:
-            inc.annotation_id = grafana.upsert_annotation(
-                inc.annotation_id, report.uid_tag(inc.uid), report.render(inc, settings.grafana_url, settings.tz,
-                                                                    settings.annotation_max_rule_links))
+            body = report.render(inc, settings.grafana_url, settings.tz, settings.annotation_max_rule_links,
+                                 explore=explore_links(settings, grafana, inc))
+            inc.annotation_id = grafana.upsert_annotation(inc.annotation_id, report.uid_tag(inc.uid), body)
             inc.annotated = True
             written.append(inc)
         except GrafanaError as e:

@@ -59,6 +59,7 @@ class Incident:
     #                                                            # （只給人看，程式不會照著做）
     failure_kind: str = ""           # 第 2 行現在是哪一種「沒有經過分析」：unreachable／rejected；空的 = 不是 LLM 失敗
     facts: list[str] = field(default_factory=list)   # LLM 失敗時直接列在註記上的證據（「・告警：」那一行以外的；程式收集的原文與筆數）
+    trace_id: str = ""               # 這次分析撈到的第一條失敗呼叫鏈的編號（註記上「快速檢視｜Traces」直接開它）；沒有就是空的
     evidence_brief: str = ""         # 「證據｜…」那一行：已有哪些、缺哪些與原因、沒接哪些（程式產生）
     # ── 上面那幾個欄位排好版的文字：只由 report.notes() 產生，存進資料庫、寫註記時照用 ──
     candidates: str = ""             # 「• …（等級）→ 建議：…」那幾行

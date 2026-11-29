@@ -3,8 +3,9 @@
   第 1 行（程式）      受影響系統、嚴重度、收斂的告警筆數
   第 2 行              根因分析｜[LLM 推論] 一句結論   或   根因分析｜[未經分析] 原始異常摘要
   • …                  因果鏈，由原因到現象（最多 4 步），接著是 • [另一種可能] …（最多 2 個）。每一行是
-                       「系統：發生了什麼（依據等級）→ 建議：…」：內容與建議是模型寫的（建議只給人看，程式不會照著做），
-                       等級是程式照證據判定的。沒有經過模型時沒有這幾行
+                       「系統：發生了什麼 → 建議：…」：內容與建議是模型寫的（建議只給人看，程式不會照著做）。
+                       依據等級照判、照排，但不印在註記上。沒有經過模型時沒有這幾行
+  （證據那一行之後）快速檢視｜… Logs／Metrics／Traces 的 Grafana Explore 連結，程式照設定與事故的時間窗組的（不經 LLM）
   證據（程式，一行）   證據｜已有…；缺…（原因）；沒接…。只是補充，還沒收集過證據的事故沒有這一行
   最後一行（程式）     起訖時間（台灣時間）+ 調整優先權的規則連結
 
@@ -36,8 +37,13 @@ def rule_link(grafana_url: str, rule_uid: str, title: str) -> str:
     return f'<a href="{html.escape(href, quote=True)}" target="_blank">{html.escape(title)}</a>'
 
 
-def render(incident: Incident, grafana_url: str, tz: str, max_links: int = 5) -> dict[str, Any]:
-    """回傳 POST／PATCH /api/annotations 的內容（time、timeEnd、tags、text）。"""
+def explore_line(links: list[tuple[str, str]]) -> str:
+    """「快速檢視｜Logs｜Metrics｜Traces」：每個名稱是一個連結（網址由 main 照設定組好，見 grafana.explore_url）。沒有連結就是空字串。"""
+    return "快速檢視｜" + "｜".join(f'<a href="{html.escape(url, quote=True)}">{html.escape(name)}</a>' for name, url in links) if links else ""
+
+
+def render(incident: Incident, grafana_url: str, tz: str, max_links: int = 5, explore: list[tuple[str, str]] = ()) -> dict[str, Any]:
+    """回傳 POST／PATCH /api/annotations 的內容（time、timeEnd、tags、text）。explore 是「快速檢視」那一行的 (名稱, 網址)。"""
     line1 = (f"【{incident.severity}・{STATUS_TEXT[incident.status]}】"
              f"受影響系統：{html.escape('、'.join(incident.services))}｜收斂告警 {incident.alert_count} 筆")
     line2 = "根因分析｜" + html.escape(" ".join(incident.summary.split()))   # 這一行是主角；[LLM 推論]／[未經分析] 的標示緊接在後
@@ -58,7 +64,7 @@ def render(incident: Incident, grafana_url: str, tz: str, max_links: int = 5) ->
         "time": int(incident.started_at.timestamp() * 1000),
         "timeEnd": int((end or incident.last_seen_at).timestamp() * 1000),
         "tags": ["aiops", uid_tag(incident.uid), incident.severity, incident.status, *incident.services],
-        "text": "<br>".join([line1, line2, *causes, *proof, last]),
+        "text": "<br>".join([line1, line2, *causes, *proof, *([explore_line(list(explore))] if explore else []), last]),
     }
 
 
@@ -128,20 +134,20 @@ def failure_line(kind: str, failures: int, retry_seconds: int) -> str:
 
 
 def step_text(step: dict[str, Any], max_chars: int | None = None) -> str:
-    """因果鏈的一步（或一個別的解釋）：「系統：發生了什麼（依據等級）」。事故 API 的 chain／alternatives 每一項也是這個寫法。
-    max_chars 是 None = 不截（存在事故上的 reason 已經截好了）。"""
+    """因果鏈的一步（或一個別的解釋）：「系統：發生了什麼」。依據等級不印在註記上（使用者決定，2026-11-29）：
+    還是照判、照排別的解釋、存在事故上、送進事故 API。max_chars 是 None = 不截（存在事故上的 reason 已經截好了）。"""
     reason = step["reason"] if max_chars is None else step["reason"][:max_chars]
-    return f"{step['source']}：{reason}（{GRADE_TEXT[step['grade']]}）"
+    return f"{step['source']}：{reason}"
 
 
 def chain_text(steps: list[dict[str, Any]], max_chars: int | None = 300) -> str:
-    """因果鏈與別的解釋寫成註記上的幾行，一條一行：「• 系統：發生了什麼（依據等級）→ 建議：…」。
-    鏈照模型給的因果順序（由原因到現象），接著是別的解釋（前面加「[另一種可能] 」）。依據等級是程式判定的（evidence.evidence_grade）；
+    """因果鏈與別的解釋寫成註記上的幾行，一條一行：「• 系統：發生了什麼 → 建議：…」。
+    鏈照模型給的因果順序（由原因到現象），接著是別的解釋（前面加「[另一種可能] 」，照程式判定的依據等級排）。
     這一步沒有建議就沒有「→ 建議：」。"""
     out = []
     for step in steps:
         body = ("" if step.get("role") != "alternative" else ALTERNATIVE) + step_text(step, max_chars)
-        out.append(f"• {body}" + (f"→ 建議：{step['action']}" if step.get("action") else ""))
+        out.append(f"• {body}" + (f" → 建議：{step['action']}" if step.get("action") else ""))
     return "\n".join(out)
 
 

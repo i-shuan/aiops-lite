@@ -34,10 +34,20 @@ class TraceStore(Protocol):
 
     def search_error_traces(self, services: list[str], start: datetime, end: datetime, limit: int) -> list[dict[str, Any]]: ...
     def get_trace(self, trace_id: str) -> dict[str, Any] | None: ...
+    explore_type: str   # Grafana 上這種資料源的外掛型別（Explore 網址用）
+    def explore_query(self, services: list[str], trace_id: str = "") -> dict[str, Any]: ...
 
 
 class VictoriaTraces:
     name = "VictoriaTraces"
+    explore_type = "jaeger"
+
+    def explore_query(self, services: list[str], trace_id: str = "") -> dict[str, Any]:
+        """註記上「快速檢視｜Traces」的查詢（Grafana 的 Jaeger 資料源）：有 trace id 就直接開那一條；沒有就搜第一個系統失敗的 Trace
+        （Jaeger 的搜尋一次只能指定一個服務）。"""
+        if trace_id:
+            return {"query": trace_id}
+        return {"queryType": "search", "service": services[0], "tags": "error=true"}
 
     def __init__(self, grafana: Grafana, datasource_uid: str, channel: Channel | None = None):
         """channel 沒給 = 經 Grafana 的資料源代理（DatasourceProxy）。"""
@@ -135,6 +145,12 @@ def _from_otlp(raw: dict[str, Any], trace_id: str) -> dict[str, Any]:
 
 class Tempo:
     name = "Tempo"
+    explore_type = "tempo"
+
+    def explore_query(self, services: list[str], trace_id: str = "") -> dict[str, Any]:
+        """註記上「快速檢視｜Traces」的查詢（TraceQL）：有 trace id 就直接開那一條；沒有就搜這些系統失敗的 Trace。"""
+        names = "|".join(_traceql_regex(s) for s in services)
+        return {"queryType": "traceql", "query": trace_id or '{ resource.service.name =~ "' + names + '" && status = error }'}
 
     def __init__(self, grafana: Grafana, datasource_uid: str, channel: Channel | None = None):
         """channel 沒給 = 經 Grafana 的資料源代理（DatasourceProxy）。"""

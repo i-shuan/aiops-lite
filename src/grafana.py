@@ -11,11 +11,14 @@
 from __future__ import annotations
 
 import logging
+import json
 import math
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Protocol
+
+from urllib.parse import quote
 
 import httpx
 
@@ -111,6 +114,22 @@ class DatasourceProxy:
 
     def request(self, method: str, path: str, **kw: Any) -> Any:
         return self.grafana.request(method, f"/api/datasources/proxy/uid/{self.uid}{path}", **kw)
+
+
+def explore_url(grafana_url: str, datasource: dict[str, str], queries: list[dict[str, Any]], start: datetime,
+                end: datetime | None) -> str:
+    """Grafana Explore 的網址（Grafana 10 以後的 panes 寫法）：打開就是這個資料源、這幾條查詢、這段時間。純函式，不連線。
+    datasource 是 {"type", "uid"}；queries 是那個資料源外掛自己的查詢模型（各來源類別的 explore_query 產生）。
+    end 是 None＝到現在（事故還沒結案）。只用來寫在註記上給人點，程式不會去打這個網址。"""
+    pane = {"datasource": datasource["uid"],
+            "queries": [{"refId": chr(ord("A") + n), "datasource": datasource, **q} for n, q in enumerate(queries)],
+            "range": {"from": str(int(start.timestamp() * 1000)), "to": str(int(end.timestamp() * 1000)) if end else "now"}}
+    return f"{grafana_url.rstrip('/')}/explore?schemaVersion=1&panes=" + quote(json.dumps({"a": pane}, separators=(",", ":")), safe="")
+
+
+def metric_explore_query(expr: str) -> dict[str, Any]:
+    """Prometheus 型別資料源（VictoriaMetrics）在 Explore 裡的一條查詢。"""
+    return {"expr": expr, "range": True}
 
 
 class Grafana:
