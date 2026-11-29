@@ -13,6 +13,7 @@ import httpx
 import pytest
 
 from src import evidence as gather
+from src import report
 from src import db as dbmod
 from src.grafana import Grafana, GrafanaError
 from src.grouping import Alert, converge
@@ -20,7 +21,7 @@ from src.logs import Elasticsearch, LogFields, VictoriaLogs
 from src.config import ConfigError, Settings
 from src.main import log_store, trace_store
 from src.traces import Tempo, VictoriaTraces, _from_otlp, _traceql_regex
-from tests.conftest import FIXTURES, FakeGrafana, recorded, recorded_rows, recorded_trace
+from tests.conftest import overview, FIXTURES, FakeGrafana, recorded, recorded_rows, recorded_trace
 from tests.test_main import rows, world  # noqa: F401（fixture）
 
 BASE = datetime(2026, 11, 21, 0, 36, 38, tzinfo=timezone.utc)   # 樣本錄製的基準時間
@@ -142,7 +143,7 @@ def test_the_whole_evidence_is_the_same_whichever_log_source_it_came_from():
     assert from_es.pop("log_source")["name"] == "Elasticsearch" and from_victoria.pop("log_source")["name"] == "VictoriaLogs"
     assert same_time(from_es) == same_time(from_victoria)
     assert len(from_es["error_logs"]) == 4 and len(from_es["timelines"]) == 2 and all("during" in r for r in from_es["error_patterns"])
-    text = gather.overview_text(gather.overview({**from_es, "log_source": {"name": "Elasticsearch", "scope_hint": Elasticsearch.scope_hint}}))
+    text = report.overview_text(overview({**from_es, "log_source": {"name": "Elasticsearch", "scope_hint": Elasticsearch.scope_hint}}))
     assert text.startswith("已有的證據｜告警 3 筆")
 
 
@@ -150,7 +151,7 @@ def test_zero_logs_hint_names_the_source_that_is_configured():
     store = es("count_logs_count-empty", "rec-count-empty")
     store.search_errors = lambda *a, **kw: []
     ev = gather.collect_evidence(incident(), EDGES, store.grafana, logs=store, id_fields=["lot_id"], now=BASE)
-    text = gather.overview_text(gather.overview(ev))
+    text = report.overview_text(overview(ev))
     assert "一筆日誌都沒有：可能這段時間真的沒有輸出，也可能日誌沒有送進來" in text and "要確認的話檢查 logs.index，以及日誌有沒有在送進 Elasticsearch" in text
 
 
@@ -217,7 +218,7 @@ def test_call_chains_from_tempo_fetch_only_the_traces_that_are_used(fake):
     assert [r.url.path.rsplit("/", 1)[1] for r in fake.trace_requests] == ["search", "22" * 16, "11" * 16]   # 離現在近的先取
     fake.tempo_search = {"traces": []}
     ev = gather.collect_evidence(inc, [], g, traces=Tempo(g, "tempo-uid"), id_fields=[], now=BASE)
-    assert "缺呼叫鏈｜還看不出失敗的請求實際停在哪個系統（包含沒有告警的相依服務）。Tempo 裡沒有這些系統的失敗請求" in gather.overview_text(gather.overview(ev))
+    assert "缺呼叫鏈｜還看不出失敗的請求實際停在哪個系統（包含沒有告警的相依服務）。Tempo 裡沒有這些系統的失敗請求" in report.overview_text(overview(ev))
 
 
 # ── 設定 ──

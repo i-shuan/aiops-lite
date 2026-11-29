@@ -38,7 +38,7 @@ report、db、grafana、outputs
    ▲
 logs、traces、graph（用 grafana）
    ▲
-evidence（收集證據；用 grafana；日誌與 Trace 的來源是傳進來的物件，不知道後面是哪一種）
+evidence（套件：collect 收集證據，用 grafana；logprep、traceprep、grade 是純函式。日誌與 Trace 的來源是傳進來的物件，不知道後面是哪一種）
    ▲
 rca（組 Prompt、呼叫 LLM、檢查回答；用 evidence，排版交給 report）
    ▲
@@ -53,7 +53,7 @@ server（HTTP 服務與排程；流程只呼叫 main 的那一輪，另外直接
 | :--- | :--- |
 | `src/server.py` | 收 Webhook（Bearer 驗證、先落地再回 200）、debounce、單一工作執行緒、`/healthz` |
 | `src/main.py` | 「一輪」的流程 |
-| `src/config.py` | 讀 `config.yaml`（嚴格檢查）：`Settings` 與 `from_dict` |
+| `src/config.py` | 讀 `config.yaml`（嚴格檢查）：`Settings`、一般設定的對照表 `FIELDS`（欄位、區段、鍵、型別、範圍）與 `from_dict` |
 | `src/grafana.py` | 解析 Webhook、對 Grafana 的 HTTP（重試、錯誤訊息）、資料源代理的通道（`Channel`／`DatasourceProxy`：代理路徑的前綴只寫在這裡）、指標查詢、註記 |
 | `src/logs.py` | 日誌來源的介面（`LogStore`）與兩種實作（VictoriaLogs、Elasticsearch）：同一組方法，回同一種形狀 |
 | `src/traces.py` | Trace 來源的介面（`TraceStore`）與兩種實作（VictoriaTraces、Tempo）：同一組方法，回同一種形狀（Jaeger 的） |
@@ -61,9 +61,13 @@ server（HTTP 服務與排程；流程只呼叫 main 的那一輪，另外直接
 | `src/times.py` | 時間的解析（RFC3339，小數秒到奈秒）與給 LLM、下游看的 UTC 格式（純函式）。要讀或寫這兩種時間就用它，不要各寫一份 |
 | `src/promql.py` | 時間窗（事故期間與事故前的基線，全部共用同一個定義）、PromQL 組裝、捨入與倍數（純函式，不連線） |
 | `src/grouping.py` | 收斂（純函式）：同實體合併、有連結的併成一張、併入進行中事故、結案；**哪些連結可以拿來合併的規則也在這裡**（`failing_links`） |
-| `src/evidence.py` | 收集證據（日誌、呼叫鏈含訊息佇列的連結、指標走勢、系統關係；合併事故時看呼叫鏈也用這裡的 `recent_error_traces`／`chain_of`）、證據概況、依據等級的判定（`evidence_grade`）。別的模組用 `from src import evidence as gather` 引用（區域變數常叫 evidence） |
+| `src/evidence/` | 證據。別的模組一律 `from src import evidence as gather`，用 `__init__.py` 匯出的名稱（區域變數常叫 evidence） |
+| `src/evidence/collect.py` | 對來源發查詢、組成一包證據（日誌、呼叫鏈含訊息佇列的連結、指標走勢、系統關係）；找失敗的 Trace（`recent_error_traces`／`chain_of`，合併事故時也用）。撈不到寫進 `notes`，不擋整輪 |
+| `src/evidence/logprep.py` | 日誌的前處理（純函式）：樣板、同類歸併、數字範圍、計數用的詞、識別碼計數 |
+| `src/evidence/traceprep.py` | 呼叫鏈的前處理（純函式）：`summarize_trace`、`linked_spans`、`calls_in` |
+| `src/evidence/grade.py` | 依據等級的判定（`evidence_grade`，純函式） |
 | `src/rca.py` | 組 Prompt、呼叫 LLM、幻覺檢查、下一步建議。只產生結構化的結果，不排版 |
-| `src/report.py` | 註記上每一行的寫法都在這裡（純函式）：因果鏈與別的解釋的寫法、等級的字樣、下一步建議、LLM 不通時的說明與證據列表、整份註記的組裝。事故上結構化的分析結果（`chain`、`next_steps`、`failure_kind`、`facts`、`evidence_brief`）→ 文字只在 `notes()`；別的模組要用分析結果就讀結構化的欄位，**不准反過來拆註記的文字** |
+| `src/report.py` | 註記上每一行的寫法都在這裡（純函式）：因果鏈與別的解釋的寫法、等級的字樣、下一步建議、LLM 不通時的說明與證據列表、整份註記的組裝；證據概況（`overview`、`overview_text`、`overview_brief`：手上有什麼、缺什麼與原因）。事故上結構化的分析結果（`chain`、`next_steps`、`failure_kind`、`facts`、`evidence_brief`）→ 文字只在 `notes()`；別的模組要用分析結果就讀結構化的欄位，**不准反過來拆註記的文字** |
 | `src/outputs.py` | 註記以外的兩個出口：事故 API、修復請求（含佔位、不重送、重試） |
 | `src/db.py` | SQLAlchemy Core（SQLite／PostgreSQL），啟動自動建表與補欄位 |
 
@@ -78,12 +82,12 @@ server（HTTP 服務與排程；流程只呼叫 main 的那一輪，另外直接
  * **要讓指標走勢成為 RCA 證據？** 不寫程式：`config.yaml` 的 `metrics.queries` 加一條查詢。全部的輸入與最理想的狀態見 `README.md` 第 9 節。
  * **要改提示詞、或改證據交給 LLM 之前的處理？** 先照 `README.md` 第 12 節跑評估量出現況，改完再跑，數字記進那一節的表。留出的案例變差就不合併；不准為了讓留出的案例過關去調程式。前處理只能歸類與計數，不准貼「暴增」「雜訊」這類要門檻的標籤。
  * **要讓日誌成為 RCA 證據？** 不寫程式：照 `README.md` 第 9 節的統一欄位規範送進 VictoriaLogs 或 Elasticsearch，範例在 `deploy/fluent-bit/`。
- * **要加新的設定項？** `src/config.py` 的 `Settings` 與 `from_dict`（要有範圍檢查），同步更新 `config.example.yaml`、`README.md` 第 10 節、Helm `values.yaml`。
+ * **要加新的設定項？** `src/config.py` 的 `Settings` 加欄位、`FIELDS` 加一列（型別與範圍）；清單或彼此有關的檢查才寫進 `from_dict`，同步更新 `config.example.yaml`、`README.md` 第 10 節、Helm `values.yaml`。
  * **要算時間窗或組 PromQL？** 用 `src/promql.py`（`Window`、`increase`／`quantile`／`mean`、`round4`、`ratio`），不要在各模組各寫一份。
- * **要加新的證據來源？** 對 Grafana 的呼叫寫在 `src/grafana.py`，收集與整理寫在 `src/evidence.py`；撈不到要寫進 `evidence["notes"]`，不准讓整輪失敗。
+ * **要加新的證據來源？** 對 Grafana 的呼叫寫在 `src/grafana.py`，收集寫在 `src/evidence/collect.py`、純粹的整理寫在 `logprep.py`／`traceprep.py`；撈不到要寫進 `evidence["notes"]`，不准讓整輪失敗。
  * **要支援另一種日誌或 Trace 的資料庫？** 在 `src/logs.py`／`src/traces.py` 加一個照 `LogStore`／`TraceStore` 的類別，回傳的形狀跟現有的一樣，`main.py` 的 `log_store`／`trace_store` 加一個選項。
    請求一律經通道（`self.channel.request(...)`，預設 `DatasourceProxy`），來源類別裡不准自己拼 `/api/datasources/proxy/...`。要直連資料來源的通道等於多一把 Token，要使用者先改第 1 節的界線。
-   `evidence.py`、`rca.py` 不准出現任何一種資料庫的名字或查詢語法。要有「同一批資料、兩種來源、整包證據一樣」的測試（`tests/test_backends.py`），樣本要從真的元件錄。
+   `src/evidence/`、`rca.py` 不准出現任何一種資料庫的名字或查詢語法。要有「同一批資料、兩種來源、整包證據一樣」的測試（`tests/test_backends.py`），樣本要從真的元件錄。
  * **要改送給下游的內容？** `src/outputs.py` 的 `incident_payload`／`remediation_payloads`；改了要換 `schema` 的版本號。跟真的下游對過之前，照實寫「格式自訂、未對接」。
  * **要加資料庫欄位？** `src/db.py`（啟動時會自動補欄位，不用另外寫遷移）。
  * **要改儀表板？** `dashboards/*.json`，在公司 Grafana 匯入。

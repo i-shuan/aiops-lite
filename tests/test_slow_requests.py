@@ -20,12 +20,13 @@ from datetime import datetime, timedelta
 import httpx
 
 from src import evidence as gather
+from src import report
 from src import rca
 from src.grafana import Grafana
 from src.grouping import Alert, converge
 from src.logs import Elasticsearch, LogFields, VictoriaLogs
 from src.traces import Tempo, VictoriaTraces
-from tests.conftest import log_row
+from tests.conftest import overview, log_row
 from tests.test_correlation import NOW, collect, incident
 
 FIX = json.loads((pathlib.Path(__file__).parent / "fixtures/grafana13/slow_requests.json").read_text(encoding="utf-8"))
@@ -102,7 +103,7 @@ def test_a_latency_incident_gets_its_warnings_and_no_made_up_call_chains_from_ei
 
 def test_the_note_and_the_prompt_show_the_warnings_and_say_there_were_no_failed_requests():
     ev = evidence_from("victoria")
-    text = gather.overview_text(gather.overview(ev))
+    text = report.overview_text(overview(ev))
     assert "警告 2 種" in text and "VictoriaTraces 裡沒有這些系統的失敗請求" in text
     assert "缺錯誤日誌｜" in text and "log.level 沒有一筆是 ERROR／FATAL／CRITICAL" in text   # 缺的照實寫，不因為有警告就不提
     prompt = rca.build_prompt(ev, text)
@@ -130,7 +131,7 @@ def test_logs_carrying_the_trace_id_are_attached_and_a_failed_lookup_is_only_not
     assert [(e["system"], e["level"], e["message"]) for e in logs_of["events"]] == [
         ("mes-api", "INFO", "track-in accepted, calling mes-db"), ("mes-db", "WARN", "too many connections (max 200)")]
     assert logs_of["systems"] == ["mes-api", "mes-db"]
-    text = gather.overview_text(gather.overview(ev))
+    text = report.overview_text(overview(ev))
     assert f"呼叫鏈對應的日誌 {sum(len(t['events']) for t in ev['trace_logs'])} 筆" in text
     assert "【6b. 請求的日誌" in rca.build_prompt(ev, text)
     # mes-db 沒有告警，但呼叫鏈的失敗點指到它（peer.service）：直接證據
@@ -143,7 +144,7 @@ def test_logs_carrying_the_trace_id_are_attached_and_a_failed_lookup_is_only_not
     assert "trace_logs" not in off and len(fake.queries('"trace_id"')) == asked
     fake.logs = [row for row in fake.logs if "trace_id" not in row]
     none = collect(fake, incident("web-portal", "mes-api"), traces="vt-uid")
-    assert "trace_logs" not in none and "呼叫鏈對應的日誌" not in gather.overview_text(gather.overview(none))
+    assert "trace_logs" not in none and "呼叫鏈對應的日誌" not in report.overview_text(overview(none))
     fake.fail_queries = {'"trace_id"'}
     failed = collect(fake, incident("web-portal", "mes-api"), traces="vt-uid")
     assert failed["call_chains"] and "trace_logs" not in failed and any("呼叫鏈對應的日誌撈取失敗" in n for n in failed["notes"])

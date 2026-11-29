@@ -165,3 +165,129 @@ def notes(incident: Incident) -> tuple[str, str, str]:
     facts = [alerts_fact(incident), *incident.facts] if incident.failure_kind else []
     note = "\n".join(line for line in (*facts, incident.evidence_brief) if line)
     return chain_text(incident.chain, None), actions_text(incident.next_steps), note
+
+
+# ── 證據概況：手上有什麼、缺什麼與原因（註記最後一行是精簡版，完整版交給 LLM）──
+
+# 每一種證據能回答什麼問題。缺的時候寫在註記上：「缺錯誤日誌｜還看不出哪個系統出了什麼錯…」
+CAN_ANSWER = {
+    "關係邊": "這幾個系統誰影響誰",
+    "日誌": "哪個系統出了什麼錯、哪些錯誤是這次才出現的",
+    "錯誤日誌": "哪個系統出了什麼錯、哪些錯誤是這次才出現的",
+    "機台與批號": "問題集中在哪台機台、哪個批號",
+    "呼叫鏈": "失敗的請求實際停在哪個系統（包含沒有告警的相依服務）",
+    "指標走勢": "數值是怎麼變壞的（流量、佇列、資源）",
+}
+
+
+def overview(evidence: dict[str, Any], log_fields: Any, error_levels: tuple[str, ...]) -> dict[str, list[Any]]:
+    """這次分析手上有什麼、缺什麼、為什麼缺。全部由程式從實際撈到的結果算出來，不經過 LLM。
+    回傳四組：have（有的，白話的句子）、missing（缺的：查了但沒有，或沒有宣告）、failed（查詢失敗）、off（還沒接）。
+    後三組的每一項是 (名稱, 原因與下一步)；off 的第二段是 config.yaml 要設的鍵。名稱要在 CAN_ANSWER 裡：
+    只說「沒有日誌」沒有用，要說少了它哪一種分析做不了、是哪一關沒過（這段時間沒資料、系統名稱對不上、等級對不上）。
+    log_fields 是 config 的 logs.fields（src/logs.py 的 LogFields：用到 service 與 level 兩個欄位名稱），error_levels 是 logs.error_levels。"""
+    out: dict[str, list[Any]] = {"have": [], "missing": [], "failed": [], "off": []}
+    sources = evidence.get("sources") or {}
+    systems = {a["system"] for a in evidence["anomalies"]}
+    out["have"].append(f"告警 {len(evidence['anomalies'])} 筆")
+    related = [e for e in evidence["edges"] if e["upstream"] in systems and e["downstream"] in systems]
+    touching = [e for e in evidence["edges"] if e["upstream"] in systems or e["downstream"] in systems]
+    further = len(evidence["edges"]) - len(touching)   # 兩跳的（兩端都沒有告警）
+    timed = sum(1 for e in evidence["edges"] if "latency_from" in e)
+    extra = "".join([f"，另有隔一個系統的 {further} 條" if further else "", f"；其中 {timed} 條有延遲與基線" if timed else ""])
+    if related:
+        out["have"].append(f"這些系統之間的關係邊 {len(related)} 條{extra}")
+    elif touching:
+        out["have"].append(f"連到這個系統的關係邊 {len(touching)} 條（另一端沒有告警）{extra}")
+    # 沒有宣告關係邊：不列為「缺」。關係邊是加分的（幫忙把上下游的告警併成一張、提示誰可能影響誰），
+    # 沒寫照樣分析；每次都列出來只會讓人以為非寫不可（使用者的決定，2026-11-26）
+
+    logs = sources.get("logs", "off")
+    log_source = evidence.get("log_source") or {"name": "日誌", "scope_hint": "檢查日誌有沒有在送進來"}
+    if logs == "off":
+        out["off"].append(("日誌", "logs.datasource_uid"))
+    elif logs == "failed":
+        out["failed"].append(("日誌", f"Grafana 的 {log_source['name']} 資料源查不動，原因見服務的 log"))
+    elif logs == "empty":
+        counts = evidence.get("log_counts")
+        if counts is None:
+            why = "沒有查到這些系統的錯誤日誌"
+        elif counts["all"] == 0:
+            why = (f"事故時間窗內（{evidence.get('window_minutes', '?')} 分鐘）一筆日誌都沒有：可能這段時間真的沒有輸出，也可能日誌沒有送進來。"
+                   f"要確認的話{log_source['scope_hint']}")
+        elif counts["services"] == 0:
+            why = (f"這段時間有 {counts['all']} 筆日誌，但沒有一筆的 {log_fields.service} 是這些系統。"
+                   f"檢查欄位名稱，以及值是否跟告警的系統名稱完全一樣")
+        elif log_fields.level:
+            levels = "／".join(dict.fromkeys(v.upper() for v in error_levels))
+            why = (f"這些系統有 {counts['services']} 筆日誌，但 {log_fields.level} 沒有一筆是 {levels}。"
+                   f"可能真的沒有錯誤，或等級的寫法對不上")
+        else:
+            why = f"這些系統有 {counts['services']} 筆日誌，但訊息文字裡沒有錯誤字樣。可能真的沒有錯誤"
+        seen = [f"{r['system']} 最後一筆錯誤在時間窗之前 {r['minutes_before_window']} 分鐘" if "minutes_before_window" in r
+                else f"{r['system']} 之前 {r['none_in_hours']} 小時內也沒有錯誤" for r in evidence.get("last_errors") or []]
+        out["missing"].append(("錯誤日誌", why + ("。往回找：" + "；".join(seen) if seen else "")))
+        if evidence.get("warnings"):
+            out["have"].append(f"警告 {len(evidence['warnings'])} 種")
+    else:
+        patterns = evidence.get("error_patterns") or []
+        counted = [r for r in patterns if "during" in r]
+        out["have"].append(f"錯誤日誌 {len(evidence['error_logs'])} 種")
+        if counted:
+            out["have"].append(f"事故前後的次數比較 {len(counted)} 種錯誤（{sum(r['new'] for r in counted)} 種事故前沒出現過）")
+        if evidence.get("warnings"):
+            out["have"].append(f"警告 {len(evidence['warnings'])} 種")
+        ids = sum(len(counts) for counts in evidence["id_counts"].values())
+        if ids:
+            out["have"].append(f"機台／批號等識別碼 {ids} 個")
+        # 日誌沒有機台、批號欄位：不列為「缺」。IT 服務本來就沒有這些欄位，有就用、沒有就照其他證據分析
+        if evidence["timelines"]:
+            out["have"].append(f"批號／載具的跨系統時間線 {len(evidence['timelines'])} 條")
+
+    chains = sources.get("call_chains", "off")
+    if chains == "ok":
+        out["have"].append(f"失敗請求的呼叫鏈 {len(evidence['call_chains'])} 條")
+        if evidence.get("trace_logs"):
+            out["have"].append(f"呼叫鏈對應的日誌 {sum(len(t['events']) for t in evidence['trace_logs'])} 筆")
+    elif chains == "empty":
+        out["missing"].append(("呼叫鏈", f"{evidence.get('trace_source', 'Trace 資料源')} 裡沒有這些系統的失敗請求。可能沒有埋點、被取樣掉，或失敗沒有被標成 error"))
+    elif chains == "failed":
+        out["failed"].append(("呼叫鏈", "Grafana 的 Trace 資料源查不動，原因見服務的 log"))
+    else:
+        out["off"].append(("呼叫鏈", "traces.datasource_uid"))
+
+    metrics = sources.get("metrics", "off")
+    if metrics == "ok":
+        out["have"].append(f"指標走勢 {len(evidence['metrics'])} 條")
+    elif metrics == "empty":
+        out["missing"].append(("指標走勢", "設定的查詢在這段時間都沒有資料。檢查指標上對應系統名稱的標籤"))
+    elif metrics == "failed":
+        out["failed"].append(("指標走勢", "查詢失敗，原因見服務的 log"))
+    else:
+        out["off"].append(("指標走勢", "metrics.datasource_uid 與 metrics.queries"))
+    return out
+
+
+def overview_text(groups: dict[str, list[Any]]) -> str:
+    """把 overview() 的結果寫成幾行（註記上證據的那幾行，也交給 LLM）。
+    重點不是列出證據的名稱，而是「少了它，哪一種分析做不了」：
+      已有的證據｜…                                    一行
+      缺<名稱>｜還看不出<它能回答的問題>。<原因與下一步>   每項一行
+      <名稱>查詢失敗｜還看不出…。<原因>                   每項一行
+      沒接<名稱>｜還看不出…。要接就設定 <config.yaml 的鍵>  每項一行"""
+    lines = [f"已有的證據｜{'、'.join(groups['have'])}"]
+    lines += [f"缺{name}｜還看不出{CAN_ANSWER[name]}。{why}" for name, why in groups["missing"]]
+    lines += [f"{name}查詢失敗｜還看不出{CAN_ANSWER[name]}。{why}" for name, why in groups["failed"]]
+    lines += [f"沒接{name}｜還看不出{CAN_ANSWER[name]}。要接就設定 {key}" for name, key in groups["off"]]
+    return "\n".join(lines)
+
+
+def overview_brief(groups: dict[str, list[Any]]) -> str:
+    """註記上的補充說明，只有一行：主角是根因分析，證據的狀況放在最後帶過。
+    缺的與查詢失敗的留原因（那是要動手處理的），沒接的只列名稱。完整版（overview_text）只交給 LLM。"""
+    parts = [f"已有{'、'.join(groups['have'])}"]
+    parts += [f"缺{name}（{why}）" for name, why in groups["missing"]]
+    parts += [f"{name}查詢失敗（{why}）" for name, why in groups["failed"]]
+    if groups["off"]:
+        parts.append(f"沒接{'、'.join(name for name, _key in groups['off'])}")
+    return "證據｜" + "；".join(parts)

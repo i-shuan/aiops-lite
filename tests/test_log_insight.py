@@ -10,12 +10,13 @@ import httpx
 import pytest
 
 from src import evidence as gather
+from src import report
 from src import rca
 from src.grafana import Grafana
 from src.logs import LogFields, VictoriaLogs
 from src.grouping import Alert, converge
 from src.config import ConfigError, Settings
-from tests.conftest import collect_evidence, SHIFT, log_row, recorded_rows, shifted
+from tests.conftest import overview, collect_evidence, SHIFT, log_row, recorded_rows, shifted
 
 T0 = datetime(2026, 11, 21, 2, 41, 10, tzinfo=timezone.utc)
 NOW = T0 + timedelta(seconds=64)
@@ -138,7 +139,7 @@ def test_a_pattern_that_counts_nothing_gets_no_counts_instead_of_a_wrong_zero(fa
     fake.logsql = zero_counts
     ev = collect(fake)
     assert ev["error_patterns"] and all("during" not in r and "new" not in r for r in ev["error_patterns"])
-    assert "事故前後的次數比較" not in gather.overview_text(gather.overview(ev))
+    assert "事故前後的次數比較" not in report.overview_text(overview(ev))
 
 
 def test_comparison_can_be_turned_off_and_baseline_length_is_configurable(fake):
@@ -163,7 +164,7 @@ def test_warnings_are_grouped_counted_and_shown_separately_from_errors(fake):
     assert [(w["system"], w["pattern"]) for w in ev["warnings"]] == [("mq-broker", "disk usage *% on /data"), ("cim-eap", "publish retry * of *")]
     assert ev["warnings"][0]["example"] == "disk usage 91% on /data"      # 原文、最早的那一筆
     assert (ev["warnings"][0]["during"], ev["warnings"][0]["before"], ev["warnings"][0]["new"]) == (2, 0, True)
-    assert "【3e. 警告" in rca.build_prompt(ev) and "警告 2 種" in gather.overview_text(gather.overview(ev))
+    assert "【3e. 警告" in rca.build_prompt(ev) and "警告 2 種" in report.overview_text(overview(ev))
     assert all("WARN" not in str(e.get("level", "")) for e in ev["error_logs"])
 
 
@@ -203,7 +204,7 @@ def test_without_error_logs_the_warnings_are_still_collected(fake):
     assert ev["error_logs"] == [] and ev["error_patterns"] == [] and fake.queries(PROFILE) == []
     [warning] = ev["warnings"]                                          # 兩筆同一種：歸成一類
     assert (warning["system"], warning["example"]) == ("cim-eap", "slow reply from EQP-CVD-07: 4800ms (limit 5000ms)")
-    assert f"警告 {len(ev['warnings'])} 種" in gather.overview_text(gather.overview(ev))
+    assert f"警告 {len(ev['warnings'])} 種" in report.overview_text(overview(ev))
 
 
 def test_no_extra_queries_when_these_systems_have_no_logs_at_all(fake):
@@ -250,14 +251,14 @@ def test_a_system_whose_errors_stopped_before_the_window_gets_its_last_error_and
     assert by_system["amhs-mcs"]["minutes_before_window"] == 33 and by_system["amhs-mcs"]["message"] == "thermocouple TC-4 read timeout (33)"
     assert by_system["cim-eap"] == {"system": "cim-eap", "none_in_hours": gather.LAST_ERROR_LOOKBACK_HOURS}   # 30 小時前的不算，照實寫沒有
     assert by_system["mq-broker"] == {"system": "mq-broker", "none_in_hours": 24}
-    text = gather.overview_text(gather.overview(ev))
+    text = report.overview_text(overview(ev))
     assert "amhs-mcs 最後一筆錯誤在時間窗之前 33 分鐘" in text and "cim-eap 之前 24 小時內也沒有錯誤" in text
     prompt = rca.build_prompt(ev, text)
     assert "【3p. 時間窗內沒有錯誤日誌的系統，往回找到的最後一筆錯誤" in prompt and "thermocouple TC-4 read timeout (33)" in prompt
     assert "none_in_hours" not in prompt                                  # 往回也沒有的只寫在證據概況那一行，提示詞不另外佔一段
     fake.logs = []
     nothing = collect(fake)
-    assert all("none_in_hours" in r for r in nothing["last_errors"]) and "【3p." not in rca.build_prompt(nothing, gather.overview_text(gather.overview(nothing)))
+    assert all("none_in_hours" in r for r in nothing["last_errors"]) and "【3p." not in rca.build_prompt(nothing, report.overview_text(overview(nothing)))
     assert gather.evidence_grade("amhs-mcs", ev) == "inference"         # 時間窗之前的錯誤不拉高依據等級：只是給人與模型參考
 
 
