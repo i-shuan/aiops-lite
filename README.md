@@ -387,8 +387,8 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 | 檔案 | 行數 | 職責 |
 | --- | --- | --- |
 | `src/server.py` | 219 | 收 Webhook、debounce、單一工作執行緒、`/healthz` |
-| `src/main.py` | 312 | 一輪的流程 |
-| `src/config.py` | 394 | 讀 `config.yaml`（嚴格檢查） |
+| `src/main.py` | 329 | 一輪的流程 |
+| `src/config.py` | 461 | 讀 `config.yaml`（嚴格檢查；一般設定照 `FIELDS` 表） |
 | `src/grafana.py` | 212 | 解析 Webhook、對 Grafana 的 HTTP、資料源代理的通道（`DatasourceProxy`）、指標查詢、註記 |
 | `src/logs.py` | 294 | 日誌來源的介面 `LogStore` 與兩種實作，同一種形狀 |
 | `src/traces.py` | 164 | Trace 來源的介面 `TraceStore` 與兩種實作，統一成 Jaeger 的形狀 |
@@ -396,9 +396,13 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 | `src/times.py` | 22 | 時間的解析與 UTC 格式（純函式） |
 | `src/promql.py` | 71 | 時間窗 `Window`、PromQL 組裝、捨入、倍數（純函式） |
 | `src/grouping.py` | 189 | 收斂、結案、哪些連結可以合併（`failing_links`）（純函式） |
-| `src/evidence.py` | 789 | 收集證據、證據概況、依據等級的判定 |
-| `src/rca.py` | 282 | 組提示詞、呼叫 LLM、檢查回答、下一步建議（不排版） |
-| `src/report.py` | 167 | 註記上每一行的寫法與整份註記的組裝；結構化的分析結果 → 文字只在 `notes()` |
+| `src/evidence/__init__.py` | 21 | 對外匯出的名稱（`from src import evidence as gather`） |
+| `src/evidence/collect.py` | 449 | 對來源發查詢、組成一包證據、找失敗的 Trace |
+| `src/evidence/logprep.py` | 150 | 日誌的前處理（純函式） |
+| `src/evidence/traceprep.py` | 104 | 呼叫鏈的前處理（純函式） |
+| `src/evidence/grade.py` | 43 | 依據等級的判定（純函式） |
+| `src/rca.py` | 309 | 組提示詞、呼叫 LLM、檢查回答、下一步建議（不排版） |
+| `src/report.py` | 293 | 註記上每一行的寫法與整份註記的組裝、證據概況；結構化的分析結果 → 文字只在 `notes()` |
 | `src/outputs.py` | 161 | 事故 API、修復請求（佔位、不重送、重試） |
 | `src/db.py` | 291 | 建表與自動補欄位 |
 
@@ -408,6 +412,8 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 測試：`python -m pytest tests -q`；`TEST_DATABASE_URL=postgresql+psycopg://… python -m pytest tests -q` 在 PostgreSQL 上跑同一批。
 
 ## 16. 下一步
+
+**排進技術債清理階段 4 的**（會改變行為，要跑 eval）：退避期間新告警加入時把「回答沒過檢查」蓋成「LLM 連不上」的 bug；`[未經分析]` 列表改成照事故期間的筆數排序（不把「新出現」排前面）；淘汰舊的回答格式（頂層 `source`、`candidates`），自訂提示詞改成要求 `chain`，測試的模擬回答全部換成現行格式。
 
 **等決定的**：
 1. 有延遲數字的邊要不要算間接或直接證據（現在只靠關係邊被點名的系統是「推測」；放寬要改 `CLAUDE.md` 的界線）。

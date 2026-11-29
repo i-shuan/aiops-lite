@@ -183,81 +183,10 @@ def process(settings: Settings, *, now: datetime | None = None, grafana_transpor
             if not (inc.fresh or not inc.summary or (can_analyze and not inc.analyzed)):
                 continue
             if can_analyze and inc.llm_next_try is not None and now < inc.llm_next_try:
-                # 退避中：不查日誌、不打 LLM。摘要退回原始版本，但成員變了要跟著更新（誠實：沒有分析過）
-                # 註記上直接列的那幾行證據是上次收集的，照舊；只有第一行（哪些告警響了）跟著現在的成員更新
-                # 上次是 LLM 失敗（failure_kind 有值）：第 2 行是失敗的說明，底下列證據；否則是原始摘要。
-                # 已知：這裡一律寫「連不上」，就算上次是「回答沒有通過檢查」（照原本的行為，之後另外修）
-                wait = int((inc.llm_next_try - now).total_seconds())
-                kind = "unreachable" if inc.failure_kind else ""
-                raw = report.failure_line(kind, inc.llm_failures, wait) if kind else f"[未經分析] {report.raw_summary(inc)}"
-                # 剩幾分鐘每一輪都在變：失敗的說明只比是哪一種失敗，那個數字不同不算內容變了
-                stable = lambda failure, text: ("failure", failure) if failure else ("text", text)
-                waiting = replace(inc, summary=raw, analyzed=False, chain=[], next_steps=[], failure_kind=kind)
-                texts = report.notes(waiting)
-                if (stable(inc.failure_kind, inc.summary), inc.analyzed, inc.candidates, inc.evidence_note, inc.suggestions) != \
-                        (stable(kind, raw), False, texts[0], texts[2], texts[1]):
-                    inc.summary, inc.analyzed, inc.chain, inc.next_steps, inc.failure_kind = raw, False, [], [], kind
-                    inc.candidates, inc.suggestions, inc.evidence_note = texts
-                    inc.changed, inc.annotated = True, False
-                log.debug("事故 %s 的 LLM 分析退避中，%s 之前不再試", inc.uid, inc.llm_next_try.isoformat())
+                _wait_out(inc, now)
                 continue
-            evidence = gather.collect_evidence(
-                inc, relations_for(settings, db, inc, graph_now(inc), now), grafana, logs=log_store(settings, grafana),
-                traces=trace_store(settings, grafana), id_fields=list(settings.id_fields), now=now, limits=settings.evidence,
-                metrics=settings.metrics)
-            if settings.graph_retention_days:
-                # 這次的證據裡看到的關係記下來，之後的事故用得到：呼叫鏈裡誰呼叫誰；錯誤日誌裡提到了哪個已知的系統
-                for pairs, source, messaging in (
-                        (gather.calls_in(evidence), "trace", gather.calls_in(evidence, messaging_only=True)),
-                        (graph.mentions(evidence["error_logs"], db.known_systems() | set(inc.services)), "log", [])):
-                    if pairs:
-                        db.record_calls(pairs, source, now, settings.graph_retention_days, messaging)
-            before = (inc.summary, inc.analyzed, inc.evidence_note, inc.candidates, inc.suggestions)
-            # 「證據」那幾行由程式從實際撈到的結果產生；同一份也交給 LLM，讓它講得出缺的是哪一種
-            groups = gather.overview(evidence, settings.log_fields, settings.evidence.error_levels)
-            inc.evidence_brief = gather.overview_brief(groups)   # 註記上只放一行；完整的說明交給 LLM
-            got = rca.analyze_full(inc, evidence, api_url=settings.llm_api_url, api_key=settings.llm_api_key,
-                                   model=settings.llm_model, transport=llm_transport, options=settings.llm,
-                                   overview_text=gather.overview_text(groups))
-            inc.summary, inc.analyzed, reason = got.line, got.analyzed, got.reason
-            inc.chain, inc.next_steps, inc.failure_kind, inc.facts = list(got.chain), list(got.next_steps), "", []
-            if can_analyze and inc.analyzed:
-                if inc.llm_failures or inc.llm_next_try:
-                    inc.llm_failures, inc.llm_next_try, inc.changed = 0, None, True
-            elif can_analyze:
-                # LLM 不通或回答沒過檢查：流程照走。註記第 2 行說明原因與什麼時候再試，底下直接列程式收集到的證據（沒有推論）
-                inc.llm_failures += 1
-                delay = backoff_seconds(inc.llm_failures, settings.llm_retry_initial_seconds, settings.llm_retry_max_seconds)
-                inc.llm_next_try, inc.changed = now + timedelta(seconds=delay), True
-                inc.summary = report.failure_line(got.failure, inc.llm_failures, delay)
-                inc.failure_kind, inc.facts = got.failure, report.collected_facts(evidence)
-                errors.append(f"事故 {inc.uid} 未經 LLM 分析（連續第 {inc.llm_failures} 次）：{reason}；{delay} 秒後再試")
-            # 沒設定 LLM 不是故障：不算失敗、不退避，第 2 行是原始摘要
-            inc.candidates, inc.suggestions, inc.evidence_note = report.notes(inc)
-            if (inc.summary, inc.analyzed, inc.evidence_note, inc.candidates, inc.suggestions) != before:
-                inc.changed, inc.annotated = True, False
-        # 寫入順序：先落地自己的資料庫（事故 + 這批告警處理完了），再對外：修復請求 → Grafana 註記 → 事故 API。
-        # 註記寫成功才記 annotated；出口各自記在 deliveries 表，失敗的下一輪再試，不影響註記
-        db.save_incidents([i for i in incidents if i.changed], now, processed=ids)
-        for inc in incidents:
-            undelivered += outputs.remediate(inc, now)   # 註記上要顯示修復請求的狀態，所以排在寫註記之前
-        db.save_incidents([i for i in incidents if i.changed], now)
-        written = []
-        for inc in incidents:
-            if inc.annotated:
-                continue
-            try:
-                inc.annotation_id = grafana.upsert_annotation(
-                    inc.annotation_id, report.uid_tag(inc.uid), report.render(inc, settings.grafana_url, settings.tz,
-                                                                        settings.annotation_max_rule_links))
-                inc.annotated = True
-                written.append(inc)
-            except GrafanaError as e:
-                log.warning("事故 %s 的註記沒寫成功，下一輪補：%s", inc.uid, e)
-                errors.append(f"事故 {inc.uid} 的註記寫入失敗：{e}")
-        db.save_incidents(written, now)
-        for inc in incidents:
-            undelivered += outputs.publish(inc, settings.grafana_url, now)
+            _analyze(settings, db, grafana, inc, graph_now(inc), now, llm_transport, can_analyze, errors)
+        undelivered += _write_out(settings, db, grafana, outputs, incidents, ids, now, errors)
         errors += undelivered
         status = "degraded" if errors else "ok"
     except Exception as e:
@@ -280,6 +209,94 @@ def process(settings: Settings, *, now: datetime | None = None, grafana_transpor
         grafana.close()
         db.close()
     return summary
+
+
+def _wait_out(inc: grouping.Incident, now: datetime) -> None:
+    """退避中：不查日誌、不打 LLM。摘要退回原始版本，但成員變了要跟著更新（誠實：沒有分析過）。
+    註記上直接列的那幾行證據是上次收集的，照舊；只有第一行（哪些告警響了）跟著現在的成員更新。"""
+    # 上次是 LLM 失敗（failure_kind 有值）：第 2 行是失敗的說明，底下列證據；否則是原始摘要。
+    # 已知：這裡一律寫「連不上」，就算上次是「回答沒有通過檢查」（照原本的行為，之後另外修）
+    wait = int((inc.llm_next_try - now).total_seconds())
+    kind = "unreachable" if inc.failure_kind else ""
+    raw = report.failure_line(kind, inc.llm_failures, wait) if kind else f"[未經分析] {report.raw_summary(inc)}"
+    # 剩幾分鐘每一輪都在變：失敗的說明只比是哪一種失敗，那個數字不同不算內容變了
+    stable = lambda failure, text: ("failure", failure) if failure else ("text", text)
+    waiting = replace(inc, summary=raw, analyzed=False, chain=[], next_steps=[], failure_kind=kind)
+    texts = report.notes(waiting)
+    if (stable(inc.failure_kind, inc.summary), inc.analyzed, inc.candidates, inc.evidence_note, inc.suggestions) != \
+            (stable(kind, raw), False, texts[0], texts[2], texts[1]):
+        inc.summary, inc.analyzed, inc.chain, inc.next_steps, inc.failure_kind = raw, False, [], [], kind
+        inc.candidates, inc.suggestions, inc.evidence_note = texts
+        inc.changed, inc.annotated = True, False
+    log.debug("事故 %s 的 LLM 分析退避中，%s 之前不再試", inc.uid, inc.llm_next_try.isoformat())
+
+
+def _analyze(settings: Settings, db: Database, grafana: Grafana, inc: grouping.Incident, graph_edges: list[dict[str, Any]],
+             now: datetime, llm_transport: httpx.BaseTransport | None, can_analyze: bool, errors: list[str]) -> None:
+    """收證據、記下看到的關係、問 LLM、更新事故上的分析結果與退避狀態。graph_edges 是這張事故時間窗裡 service graph 的數字。"""
+    evidence = gather.collect_evidence(
+        inc, relations_for(settings, db, inc, graph_edges, now), grafana, logs=log_store(settings, grafana),
+        traces=trace_store(settings, grafana), id_fields=list(settings.id_fields), now=now, limits=settings.evidence,
+        metrics=settings.metrics)
+    if settings.graph_retention_days:
+        # 這次的證據裡看到的關係記下來，之後的事故用得到：呼叫鏈裡誰呼叫誰；錯誤日誌裡提到了哪個已知的系統
+        for pairs, source, messaging in (
+                (gather.calls_in(evidence), "trace", gather.calls_in(evidence, messaging_only=True)),
+                (graph.mentions(evidence["error_logs"], db.known_systems() | set(inc.services)), "log", [])):
+            if pairs:
+                db.record_calls(pairs, source, now, settings.graph_retention_days, messaging)
+    before = (inc.summary, inc.analyzed, inc.evidence_note, inc.candidates, inc.suggestions)
+    # 「證據」那幾行由程式從實際撈到的結果產生；同一份也交給 LLM，讓它講得出缺的是哪一種
+    groups = report.overview(evidence, settings.log_fields, settings.evidence.error_levels)
+    inc.evidence_brief = report.overview_brief(groups)   # 註記上只放一行；完整的說明交給 LLM
+    got = rca.analyze_full(inc, evidence, api_url=settings.llm_api_url, api_key=settings.llm_api_key,
+                           model=settings.llm_model, transport=llm_transport, options=settings.llm,
+                           overview_text=report.overview_text(groups))
+    inc.summary, inc.analyzed, reason = got.line, got.analyzed, got.reason
+    inc.chain, inc.next_steps, inc.failure_kind, inc.facts = list(got.chain), list(got.next_steps), "", []
+    if can_analyze and inc.analyzed:
+        if inc.llm_failures or inc.llm_next_try:
+            inc.llm_failures, inc.llm_next_try, inc.changed = 0, None, True
+    elif can_analyze:
+        # LLM 不通或回答沒過檢查：流程照走。註記第 2 行說明原因與什麼時候再試，底下直接列程式收集到的證據（沒有推論）
+        inc.llm_failures += 1
+        delay = backoff_seconds(inc.llm_failures, settings.llm_retry_initial_seconds, settings.llm_retry_max_seconds)
+        inc.llm_next_try, inc.changed = now + timedelta(seconds=delay), True
+        inc.summary = report.failure_line(got.failure, inc.llm_failures, delay)
+        inc.failure_kind, inc.facts = got.failure, report.collected_facts(evidence)
+        errors.append(f"事故 {inc.uid} 未經 LLM 分析（連續第 {inc.llm_failures} 次）：{reason}；{delay} 秒後再試")
+    # 沒設定 LLM 不是故障：不算失敗、不退避，第 2 行是原始摘要
+    inc.candidates, inc.suggestions, inc.evidence_note = report.notes(inc)
+    if (inc.summary, inc.analyzed, inc.evidence_note, inc.candidates, inc.suggestions) != before:
+        inc.changed, inc.annotated = True, False
+
+
+def _write_out(settings: Settings, db: Database, grafana: Grafana, outputs: outlets.Outputs, incidents: list[grouping.Incident],
+               ids: list[int], now: datetime, errors: list[str]) -> list[str]:
+    """寫入順序：先落地自己的資料庫（事故 + 這批告警處理完了），再對外：修復請求 → Grafana 註記 → 事故 API。
+    註記寫成功才記 annotated；出口各自記在 deliveries 表，失敗的下一輪再試，不影響註記。回傳出口沒送成功的。"""
+    undelivered: list[str] = []
+    db.save_incidents([i for i in incidents if i.changed], now, processed=ids)
+    for inc in incidents:
+        undelivered += outputs.remediate(inc, now)   # 註記上要顯示修復請求的狀態，所以排在寫註記之前
+    db.save_incidents([i for i in incidents if i.changed], now)
+    written = []
+    for inc in incidents:
+        if inc.annotated:
+            continue
+        try:
+            inc.annotation_id = grafana.upsert_annotation(
+                inc.annotation_id, report.uid_tag(inc.uid), report.render(inc, settings.grafana_url, settings.tz,
+                                                                    settings.annotation_max_rule_links))
+            inc.annotated = True
+            written.append(inc)
+        except GrafanaError as e:
+            log.warning("事故 %s 的註記沒寫成功，下一輪補：%s", inc.uid, e)
+            errors.append(f"事故 {inc.uid} 的註記寫入失敗：{e}")
+    db.save_incidents(written, now)
+    for inc in incidents:
+        undelivered += outputs.publish(inc, settings.grafana_url, now)
+    return undelivered
 
 
 def setup_logging(level: str = "INFO") -> None:

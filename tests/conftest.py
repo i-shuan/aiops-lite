@@ -17,7 +17,14 @@ FIXTURES = Path(__file__).parent / "fixtures" / "grafana13"
 
 from tests import logsql  # noqa: E402
 from src import evidence as gather
-from src import rca
+from src import rca, report
+
+
+def overview(evidence: dict, log_fields=None, error_levels=None) -> dict:
+    """report.overview，欄位名稱與錯誤等級沒給就用設定的預設值（logs.fields、logs.error_levels）。只給測試讀起來方便。"""
+    from src.logs import ERROR_LEVELS, LogFields
+    return report.overview(evidence, LogFields() if log_fields is None else log_fields,
+                           ERROR_LEVELS if error_levels is None else error_levels)
 
 
 def analyze(*args, **kwargs) -> tuple[str, bool, str]:

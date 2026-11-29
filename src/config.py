@@ -83,9 +83,8 @@ class Settings:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any], base_dir: Path | None = None) -> "Settings":
-        """base_dir：llm.system_prompt_file 寫相對路徑時相對於哪裡（= 設定檔所在的資料夾）。"""
-        known = {"grafana", "webhook", "database", "llm", "logs", "traces", "outputs", "labels", "healthcheck", "annotation", "metrics", "timezone",
-                 "log_level", "retry_failed_round_seconds", "rounds_retention_days", *TIMING_DEFAULTS}
+        """base_dir：llm.system_prompt_file 寫相對路徑時相對於哪裡（= 設定檔所在的資料夾）。
+        一般的設定照 FIELDS 讀；清單、對照、彼此有關的檢查在下面各自處理。檢查的順序固定，第一個錯的先報。"""
         moved = [f"{old}（改成 {new}）" for old, new in (("es", "logs，並加上 type: elasticsearch"), ("tempo", "traces，並加上 type: tempo"))
                  if old in raw]
         if moved:
@@ -94,43 +93,16 @@ class Settings:
         if "edges" in raw:
             raise ConfigError("edges 已經移除：系統之間的關係現在全部由程式從 Tempo 的 service graph、事故的呼叫鏈與錯誤日誌學，"
                               "不用也不能手寫。請把設定檔裡的 edges 整段刪掉（見 README 的「系統之間的關係」）")
-        check_keys(raw, known, "")
-        grafana = section(raw, "grafana", {"url", "token", "timeout_seconds", "retries", "retry_backoff_seconds"})
-        webhook = section(raw, "webhook", {"token", "port", "host", "max_body_bytes"})
-        database = section(raw, "database", {"url"})
-        llm = section(raw, "llm", {"url", "api_key", "model", "temperature", "timeout_seconds", "retry_initial_seconds",
-                                   "retry_max_seconds", "max_log_samples", "max_message_chars",
-                                   "top_ids", "max_summary_chars", "system_prompt_file", "id_pattern",
-                                   "max_timeline_ids", "max_timeline_events", "max_log_patterns",
-                                   "max_warn_patterns"})
-        logs = section(raw, "logs", {"type", "datasource_uid", "extra_filter", "index", "id_fields", "fields", "error_levels", "warn_levels",
-                                     "max_hits", "window_padding_minutes", "timeline_fields", "baseline_minutes"})
-        traces = section(raw, "traces", {"type", "datasource_uid", "graph_retention_days", "service_graph_datasource_uid", "max_traces", "max_spans", "trace_id_field"})
-        labels = section(raw, "labels", {"detect", "severity", "service", "default_severity", "remediation"})
-        metrics = section(raw, "metrics", {"datasource_uid", "queries", "lookback_minutes", "step_seconds", "max_points",
-                                           "max_series"})
-        health = section(raw, "healthcheck", {"stuck_seconds"})
-        annotation = section(raw, "annotation", {"max_rule_links"})
+        check_keys(raw, ROOT_KEYS, "")
+        sections = {"": raw, **{name: section(raw, name, SECTION_KEYS[name]) for name in SECTIONS}}
+        grafana, webhook, llm, logs, traces, labels = (sections[n] for n in ("grafana", "webhook", "llm", "logs", "traces", "labels"))
         missing = [name for name, value in (("grafana.url", grafana.get("url")), ("grafana.token", grafana.get("token")),
                                             ("webhook.token", webhook.get("token"))) if not value]
         if missing:
             raise ConfigError(f"缺少必填設定：{'、'.join(missing)}")
-        tz = text(raw, "timezone", "Asia/Taipei")
-        try:
-            ZoneInfo(tz)
-        except (KeyError, ValueError):
-            raise ConfigError(f"timezone={tz!r} 不是合法時區") from None
-        level = text(raw, "log_level", "INFO").upper()
-        if level not in LOG_LEVELS:
-            raise ConfigError(f"log_level={level!r} 要是 {'、'.join(LOG_LEVELS)} 其中之一")
-        d_ev, d_llm, d_lab = gather.EvidenceLimits(), rca.LlmOptions(), LabelNames()
-        default_severity = text(labels, "default_severity", d_lab.default_severity, "labels.").upper()
-        if default_severity not in grouping.SEVERITY_RANK:
-            raise ConfigError(f"labels.default_severity={default_severity!r} 要是 P0～P3")
-        names = LabelNames(**{k: text(labels, k, getattr(d_lab, k), "labels.") for k in ("detect", "severity", "service", "remediation")},
-                           default_severity=default_severity)
-        if not all((names.detect, names.severity, names.service)) or len({names.detect, names.severity, names.service}) < 3:
-            raise ConfigError("labels.detect、labels.severity、labels.service 要是三個不同、非空的標籤名稱")
+        tz, level = time_zone(raw), log_level(raw)
+        d_ev, d_llm = gather.EvidenceLimits(), rca.LlmOptions()
+        names = label_names(labels)
         temperature = llm.get("temperature")
         if temperature is not None:
             temperature = number(llm, "temperature", 0.0, 0, 2, "llm.")
@@ -147,70 +119,165 @@ class Settings:
         for key, only in (("extra_filter", "victorialogs"), ("index", "elasticsearch")):
             if key in logs and logs_type != only:
                 raise ConfigError(f"logs.{key} 只有 logs.type 是 {only} 的時候才有用（現在是 {logs_type}）")
-        ids = logs.get("id_fields", list(cls.id_fields))
-        if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i.strip() for i in ids):
-            raise ConfigError("logs.id_fields 要是非空的欄位名稱清單")
-        ids = [i.strip() for i in ids]
-        timeline = logs.get("timeline_fields")
-        if timeline is None:
-            timeline = [f for f in d_ev.timeline_fields if f in ids]   # 預設：lot_id、carrier_id 裡有在統計的那幾個
-        if not isinstance(timeline, list) or not all(isinstance(i, str) and i.strip() for i in timeline):
-            raise ConfigError("logs.timeline_fields 要是欄位名稱清單（空清單 = 不做關聯時間線）")
-        timeline = [i.strip() for i in timeline]
-        strangers = [f for f in timeline if f not in ids]
-        if strangers:
-            raise ConfigError(f"logs.timeline_fields 的 {strangers} 不在 logs.id_fields 裡：時間線只能用有在統計的識別碼")
-        return cls(
-            grafana_url=text(grafana, "url", "", "grafana."), grafana_token=text(grafana, "token", "", "grafana."),
-            grafana_timeout_seconds=number(grafana, "timeout_seconds", cls.grafana_timeout_seconds, 1, 600, "grafana."),
-            grafana_retries=integer(grafana, "retries", cls.grafana_retries, 0, 10, "grafana."),
-            grafana_retry_backoff_seconds=number(grafana, "retry_backoff_seconds", cls.grafana_retry_backoff_seconds,
-                                                 0, 60, "grafana."),
-            webhook_token=text(webhook, "token", "", "webhook."),
-            port=integer(webhook, "port", cls.port, 1, 65535, "webhook."),
-            webhook_host=text(webhook, "host", cls.webhook_host, "webhook.") or cls.webhook_host,
-            webhook_max_body_bytes=integer(webhook, "max_body_bytes", cls.webhook_max_body_bytes, 1024, prefix="webhook."),
-            database_url=text(database, "url", cls.database_url, "database.") or cls.database_url,
-            llm_api_url=text(llm, "url", "", "llm."), llm_api_key=text(llm, "api_key", "", "llm."),
-            llm_model=text(llm, "model", "", "llm."),
-            llm=rca.LlmOptions(
-                timeout_seconds=number(llm, "timeout_seconds", d_llm.timeout_seconds, 1, 3600, "llm."),
-                temperature=temperature,
-                max_summary_chars=integer(llm, "max_summary_chars", d_llm.max_summary_chars, 20, prefix="llm."),
-                system_prompt=read_prompt(text(llm, "system_prompt_file", "", "llm."), base_dir),
-                id_pattern=id_pattern),
-            llm_retry_initial_seconds=retry_initial, llm_retry_max_seconds=retry_max,
-            logs_type=logs_type, logs_datasource_uid=text(logs, "datasource_uid", "", "logs."),
-            logs_filter=text(logs, "extra_filter", "", "logs."), logs_index=text(logs, "index", "*", "logs.") or "*",
-            id_fields=tuple(ids), traces_type=one_of(traces, "type", "victoriatraces", TRACE_STORES, "traces."),
-            traces_datasource_uid=text(traces, "datasource_uid", "", "traces."),
-            graph_retention_days=integer(traces, "graph_retention_days", cls.graph_retention_days, 0, 365, "traces."),
-            service_graph_datasource_uid=service_graph_uid(traces),
-            metrics=metric_options(metrics),
-            log_fields=log_field_names(logs, logs_type), outputs=output_options(raw),
-            evidence=gather.EvidenceLimits(
-                max_hits=integer(logs, "max_hits", d_ev.max_hits, 1, 10000, "logs."),
-                window_padding_minutes=integer(logs, "window_padding_minutes", d_ev.window_padding_minutes, 0, 1440, "logs."),
-                error_levels=words(logs, "error_levels", d_ev.error_levels),
-                max_log_samples=integer(llm, "max_log_samples", d_ev.max_log_samples, 0, prefix="llm."),
-                max_message_chars=integer(llm, "max_message_chars", d_ev.max_message_chars, 20, prefix="llm."),
-                top_ids=integer(llm, "top_ids", d_ev.top_ids, 1, prefix="llm."),
-                timeline_fields=tuple(timeline),
-                max_timeline_ids=integer(llm, "max_timeline_ids", d_ev.max_timeline_ids, 0, 20, "llm."),
-                max_timeline_events=integer(llm, "max_timeline_events", d_ev.max_timeline_events, 1, 500, "llm."),
-                trace_id_field=text(traces, "trace_id_field", d_ev.trace_id_field, "traces."),
-                max_traces=integer(traces, "max_traces", d_ev.max_traces, 0, 20, "traces."),
-                max_trace_spans=integer(traces, "max_spans", d_ev.max_trace_spans, 1, 500, "traces."),
-                baseline_minutes=integer(logs, "baseline_minutes", d_ev.baseline_minutes, 5, 1440, "logs."),
-                max_log_patterns=integer(llm, "max_log_patterns", d_ev.max_log_patterns, 0, 20, "llm."),
-                warn_levels=warn_levels(logs, d_ev.warn_levels),
-                max_warn_patterns=integer(llm, "max_warn_patterns", d_ev.max_warn_patterns, 0, 20, "llm.")),
-            labels=names, tz=tz, log_level=level,
-            retry_failed_round_seconds=integer(raw, "retry_failed_round_seconds", cls.retry_failed_round_seconds, 1),
-            healthcheck_stuck_seconds=integer(health, "stuck_seconds", cls.healthcheck_stuck_seconds, 30, prefix="healthcheck."),
-            rounds_retention_days=integer(raw, "rounds_retention_days", cls.rounds_retention_days, 1),
-            annotation_max_rule_links=integer(annotation, "max_rule_links", cls.annotation_max_rule_links, 0, prefix="annotation."),
-            **{key: integer(raw, key, default, TIMING_MINIMUM[key]) for key, default in TIMING_DEFAULTS.items()})
+        ids = id_field_names(logs, list(cls.id_fields))
+        timeline = timeline_field_names(logs, ids, d_ev.timeline_fields)
+        # 上面已經檢查好的，以及要在 FIELDS 的這個位置才讀的（讀的時候才會報錯：順序跟表一樣）
+        ready: dict[str, Any] = {"llm.temperature": temperature, "llm.id_pattern": id_pattern, "llm_retry_initial_seconds": retry_initial,
+                                 "llm_retry_max_seconds": retry_max, "logs_type": logs_type, "id_fields": tuple(ids),
+                                 "evidence.timeline_fields": tuple(timeline), "labels": names, "tz": tz, "log_level": level}
+        later: dict[str, Any] = {
+            "llm.system_prompt": lambda: read_prompt(text(llm, "system_prompt_file", "", "llm."), base_dir),
+            "traces_type": lambda: one_of(traces, "type", "victoriatraces", TRACE_STORES, "traces."),
+            "service_graph_datasource_uid": lambda: service_graph_uid(traces),
+            "metrics": lambda: metric_options(sections["metrics"]),
+            "log_fields": lambda: log_field_names(logs, logs_type),
+            "outputs": lambda: output_options(raw),
+            "evidence.error_levels": lambda: words(logs, "error_levels", d_ev.error_levels),
+            "evidence.warn_levels": lambda: warn_levels(logs, d_ev.warn_levels),
+        }
+        defaults = {"": cls, "llm": d_llm, "evidence": d_ev}
+        values: dict[str, dict[str, Any]] = {"": {}, "llm": {}, "evidence": {}}
+        for target, where, key, kind, low, high in FIELDS:
+            group, _, attr = target.rpartition(".")
+            default = getattr(defaults[group], attr, "")
+            prefix = f"{where}." if where else ""
+            if kind == SPECIAL:
+                value = ready[target] if target in ready else later[target]()
+            elif kind == INT:
+                value = integer(sections[where], key, default, low, high, prefix)
+            elif kind == FLOAT:
+                value = number(sections[where], key, default, low, high, prefix)
+            else:
+                value = text(sections[where], key, default, prefix)
+                if kind == TEXT_OR_DEFAULT:
+                    value = value or default
+            values[group][attr] = value
+        return cls(**values[""], llm=rca.LlmOptions(**values["llm"]), evidence=gather.EvidenceLimits(**values["evidence"]))
+
+
+INT, FLOAT, TEXT, TEXT_OR_DEFAULT, SPECIAL = "int", "float", "text", "text_or_default", "special"
+# config.yaml 的設定 → Settings：每一列是 (Settings 上的欄位, 區段, 鍵, 型別, 下限, 上限)。照這個順序讀，第一個錯的先報。
+#   欄位寫成 llm.x／evidence.x 的是巢狀的選項（rca.LlmOptions、evidence.EvidenceLimits）；區段是空字串的在最外層。
+#   預設值一律取那個類別上的預設值。上限是 None = 不限。TEXT_OR_DEFAULT：寫成空字串也當成預設值。
+#   SPECIAL：清單、對照、彼此有關的檢查，在 from_dict 裡處理（鍵是 None 的整段交給專門的函式）。
+FIELDS: tuple[tuple[str, str, str | None, str, Any, Any], ...] = (
+    ("grafana_url", "grafana", "url", TEXT, None, None),
+    ("grafana_token", "grafana", "token", TEXT, None, None),
+    ("grafana_timeout_seconds", "grafana", "timeout_seconds", FLOAT, 1, 600),
+    ("grafana_retries", "grafana", "retries", INT, 0, 10),
+    ("grafana_retry_backoff_seconds", "grafana", "retry_backoff_seconds", FLOAT, 0, 60),
+    ("webhook_token", "webhook", "token", TEXT, None, None),
+    ("port", "webhook", "port", INT, 1, 65535),
+    ("webhook_host", "webhook", "host", TEXT_OR_DEFAULT, None, None),
+    ("webhook_max_body_bytes", "webhook", "max_body_bytes", INT, 1024, None),
+    ("database_url", "database", "url", TEXT_OR_DEFAULT, None, None),
+    ("llm_api_url", "llm", "url", TEXT, None, None),
+    ("llm_api_key", "llm", "api_key", TEXT, None, None),
+    ("llm_model", "llm", "model", TEXT, None, None),
+    ("llm.timeout_seconds", "llm", "timeout_seconds", FLOAT, 1, 3600),
+    ("llm.temperature", "llm", "temperature", SPECIAL, 0, 2),
+    ("llm.max_summary_chars", "llm", "max_summary_chars", INT, 20, None),
+    ("llm.system_prompt", "llm", "system_prompt_file", SPECIAL, None, None),
+    ("llm.id_pattern", "llm", "id_pattern", SPECIAL, None, None),
+    ("llm_retry_initial_seconds", "llm", "retry_initial_seconds", SPECIAL, 1, None),
+    ("llm_retry_max_seconds", "llm", "retry_max_seconds", SPECIAL, 1, None),
+    ("logs_type", "logs", "type", SPECIAL, None, None),
+    ("logs_datasource_uid", "logs", "datasource_uid", TEXT, None, None),
+    ("logs_filter", "logs", "extra_filter", TEXT, None, None),
+    ("logs_index", "logs", "index", TEXT_OR_DEFAULT, None, None),
+    ("id_fields", "logs", "id_fields", SPECIAL, None, None),
+    ("traces_type", "traces", "type", SPECIAL, None, None),
+    ("traces_datasource_uid", "traces", "datasource_uid", TEXT, None, None),
+    ("graph_retention_days", "traces", "graph_retention_days", INT, 0, 365),
+    ("service_graph_datasource_uid", "traces", "service_graph_datasource_uid", SPECIAL, None, None),
+    ("metrics", "metrics", None, SPECIAL, None, None),
+    ("log_fields", "logs", "fields", SPECIAL, None, None),
+    ("outputs", "", "outputs", SPECIAL, None, None),
+    ("evidence.max_hits", "logs", "max_hits", INT, 1, 10000),
+    ("evidence.window_padding_minutes", "logs", "window_padding_minutes", INT, 0, 1440),
+    ("evidence.error_levels", "logs", "error_levels", SPECIAL, None, None),
+    ("evidence.max_log_samples", "llm", "max_log_samples", INT, 0, None),
+    ("evidence.max_message_chars", "llm", "max_message_chars", INT, 20, None),
+    ("evidence.top_ids", "llm", "top_ids", INT, 1, None),
+    ("evidence.timeline_fields", "logs", "timeline_fields", SPECIAL, None, None),
+    ("evidence.max_timeline_ids", "llm", "max_timeline_ids", INT, 0, 20),
+    ("evidence.max_timeline_events", "llm", "max_timeline_events", INT, 1, 500),
+    ("evidence.trace_id_field", "traces", "trace_id_field", TEXT, None, None),
+    ("evidence.max_traces", "traces", "max_traces", INT, 0, 20),
+    ("evidence.max_trace_spans", "traces", "max_spans", INT, 1, 500),
+    ("evidence.baseline_minutes", "logs", "baseline_minutes", INT, 5, 1440),
+    ("evidence.max_log_patterns", "llm", "max_log_patterns", INT, 0, 20),
+    ("evidence.warn_levels", "logs", "warn_levels", SPECIAL, None, None),
+    ("evidence.max_warn_patterns", "llm", "max_warn_patterns", INT, 0, 20),
+    ("labels", "labels", None, SPECIAL, None, None),
+    ("tz", "", "timezone", SPECIAL, None, None),
+    ("log_level", "", "log_level", SPECIAL, None, None),
+    ("retry_failed_round_seconds", "", "retry_failed_round_seconds", INT, 1, None),
+    ("healthcheck_stuck_seconds", "healthcheck", "stuck_seconds", INT, 30, None),
+    ("rounds_retention_days", "", "rounds_retention_days", INT, 1, None),
+    ("annotation_max_rule_links", "annotation", "max_rule_links", INT, 0, None),
+    *((key, "", key, INT, TIMING_MINIMUM[key], None) for key in TIMING_DEFAULTS),
+)
+# 區段照這個順序檢查鍵名（第一個寫錯的先報）。outputs 由 output_options 自己檢查（它的子區段比較深）
+SECTIONS = ("grafana", "webhook", "database", "llm", "logs", "traces", "labels", "metrics", "healthcheck", "annotation")
+# 整段交給專門函式的區段，它們認得的鍵
+WHOLE_SECTION_KEYS = {
+    "labels": {"detect", "severity", "service", "default_severity", "remediation"},
+    "metrics": {"datasource_uid", "queries", "lookback_minutes", "step_seconds", "max_points", "max_series"},
+}
+SECTION_KEYS = {name: {key for _t, where, key, *_ in FIELDS if where == name and key} | WHOLE_SECTION_KEYS.get(name, set())
+                for name in SECTIONS}
+ROOT_KEYS = {*SECTIONS, "outputs", *(key for _t, where, key, *_ in FIELDS if where == "" and key)}
+
+
+def time_zone(raw: dict[str, Any]) -> str:
+    tz = text(raw, "timezone", "Asia/Taipei")
+    try:
+        ZoneInfo(tz)
+    except (KeyError, ValueError):
+        raise ConfigError(f"timezone={tz!r} 不是合法時區") from None
+    return tz
+
+
+def log_level(raw: dict[str, Any]) -> str:
+    level = text(raw, "log_level", "INFO").upper()
+    if level not in LOG_LEVELS:
+        raise ConfigError(f"log_level={level!r} 要是 {'、'.join(LOG_LEVELS)} 其中之一")
+    return level
+
+
+def label_names(labels: dict[str, Any]) -> LabelNames:
+    """labels：告警規則上的標籤名稱。detect、severity、service 要是三個不同、非空的名稱。"""
+    d_lab = LabelNames()
+    default_severity = text(labels, "default_severity", d_lab.default_severity, "labels.").upper()
+    if default_severity not in grouping.SEVERITY_RANK:
+        raise ConfigError(f"labels.default_severity={default_severity!r} 要是 P0～P3")
+    names = LabelNames(**{k: text(labels, k, getattr(d_lab, k), "labels.") for k in ("detect", "severity", "service", "remediation")},
+                       default_severity=default_severity)
+    if not all((names.detect, names.severity, names.service)) or len({names.detect, names.severity, names.service}) < 3:
+        raise ConfigError("labels.detect、labels.severity、labels.service 要是三個不同、非空的標籤名稱")
+    return names
+
+
+def id_field_names(logs: dict[str, Any], default: list[str]) -> list[str]:
+    ids = logs.get("id_fields", default)
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i.strip() for i in ids):
+        raise ConfigError("logs.id_fields 要是非空的欄位名稱清單")
+    return [i.strip() for i in ids]
+
+
+def timeline_field_names(logs: dict[str, Any], ids: list[str], default: tuple[str, ...]) -> list[str]:
+    """logs.timeline_fields：沒寫就是預設的（lot_id、carrier_id）裡有在統計的那幾個；寫了就只能用 id_fields 裡有的。"""
+    timeline = logs.get("timeline_fields")
+    if timeline is None:
+        timeline = [f for f in default if f in ids]
+    if not isinstance(timeline, list) or not all(isinstance(i, str) and i.strip() for i in timeline):
+        raise ConfigError("logs.timeline_fields 要是欄位名稱清單（空清單 = 不做關聯時間線）")
+    timeline = [i.strip() for i in timeline]
+    strangers = [f for f in timeline if f not in ids]
+    if strangers:
+        raise ConfigError(f"logs.timeline_fields 的 {strangers} 不在 logs.id_fields 裡：時間線只能用有在統計的識別碼")
+    return timeline
 
 
 def integer(raw: dict[str, Any], key: str, default: int, minimum: int, maximum: int | None = None, prefix: str = "") -> int:

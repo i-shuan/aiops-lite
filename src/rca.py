@@ -173,42 +173,78 @@ def read_answer(text: str, evidence: dict[str, Any], *, max_summary_chars: int =
     summary = " ".join(str(answer["summary"]).split())
     if not summary:
         raise ValueError("summary 是空的")
-    systems = {a["system"] for a in evidence["anomalies"]} | {e[k] for e in evidence["edges"] for k in ("upstream", "downstream")}
-    # 時間線與呼叫鏈裡實際出現的系統也算有憑據（例如呼叫鏈指到一個沒有告警、也不在關係邊裡的資料庫）
-    systems |= {s for group in (evidence.get("timelines") or [], evidence.get("call_chains") or [], evidence.get("trace_logs") or [])
-                for item in group for s in item.get("systems") or []}
-    ids = {v for counts in evidence["id_counts"].values() for v in counts}
-    # 比對用的文字 = 送給模型的那些內容。pattern（數字換成 * 的樣板）模型看不到，也不能當憑據：k*s 不是真的名稱
-    visible = {**evidence, **{key: [{k: v for k, v in row.items() if k != "pattern"} for row in evidence.get(key) or []]
-                              for key in ("error_patterns", "warnings")}}
-    corpus = json.dumps(visible, ensure_ascii=False)
-    lowered = corpus.lower()
+    proof = Grounding.of(evidence)
+    unknown = _ungrounded_names(answer, summary, proof)
+    candidates = _graded_steps(_planned_steps(answer), proof, evidence, unknown)
+    # 摘要與理由的文字裡夾數字的識別碼（機台、批號樣式）也要在證據裡找得到：防它只寫在句子裡、沒列進 ids
+    # 泛稱（HTTP2、v2 這類）不在證據裡也會被擋：樣式不合用就改 llm.id_pattern，設成空字串 = 關掉這一項
+    if id_pattern:
+        for sentence in (summary, *(c["reason"] for c in candidates)):
+            unknown += [t for t in re.findall(id_pattern, sentence) if t not in proof.corpus]
+    if unknown:
+        raise ValueError(f"點名了證據裡沒有的名稱：{sorted(set(map(str, unknown)))}")
+    return summary[:max_summary_chars], candidates
 
-    def grounded(name: Any) -> bool:
+
+@dataclass(frozen=True)
+class Grounding:
+    """幻覺檢查的憑據：已知的系統（告警、關係邊、時間線、呼叫鏈、請求的日誌裡的）、識別碼統計，以及比對用的證據文字。"""
+    systems: frozenset[str]
+    ids: frozenset[str]
+    corpus: str     # 比對用的文字 = 送給模型的那些內容
+    lowered: str
+
+    @classmethod
+    def of(cls, evidence: dict[str, Any]) -> "Grounding":
+        systems = {a["system"] for a in evidence["anomalies"]} | {e[k] for e in evidence["edges"] for k in ("upstream", "downstream")}
+        # 時間線與呼叫鏈裡實際出現的系統也算有憑據（例如呼叫鏈指到一個沒有告警、也不在關係邊裡的資料庫）
+        systems |= {s for group in (evidence.get("timelines") or [], evidence.get("call_chains") or [], evidence.get("trace_logs") or [])
+                    for item in group for s in item.get("systems") or []}
+        ids = {v for counts in evidence["id_counts"].values() for v in counts}
+        # pattern（數字換成 * 的樣板）模型看不到，也不能當憑據：k*s 不是真的名稱
+        visible = {**evidence, **{key: [{k: v for k, v in row.items() if k != "pattern"} for row in evidence.get(key) or []]
+                                  for key in ("error_patterns", "warnings")}}
+        corpus = json.dumps(visible, ensure_ascii=False)
+        return cls(frozenset(systems), frozenset(ids), corpus, corpus.lower())
+
+    def has(self, name: Any) -> bool:
         """這個名稱有憑據：是已知的系統，或原樣（不分大小寫）出現在證據文字裡。太短的名稱不用文字比對（隨便都對得到）。"""
         text = str(name).strip()
-        return text in systems or (len(text) >= MIN_NAME_CHARS and text.lower() in lowered)
+        return text in self.systems or (len(text) >= MIN_NAME_CHARS and text.lower() in self.lowered)
 
+
+def _ungrounded_names(answer: dict[str, Any], summary: str, proof: Grounding) -> list[Any]:
+    """回答的 systems、source、ids 清單裡找不到憑據的名稱。"""
     # systems 清單是模型自己列的「我提到了誰」。清單裡找不到憑據的名稱，只有當結論的句子真的提到它才算問題
-    unknown = [s for s in answer.get("systems") or [] if not grounded(s) and str(s).strip() and str(s).lower() in summary.lower()]
+    unknown = [s for s in answer.get("systems") or [] if not proof.has(s) and str(s).strip() and str(s).lower() in summary.lower()]
     source = answer.get("source") or ""   # 舊格式（自訂提示詞可能還在用）：有填就必須有憑據
-    if source and not grounded(source):
+    if source and not proof.has(source):
         unknown.append(source)
-    # ids：在識別碼統計裡，或原樣出現在送給模型的證據裡（跟下面摘要文字同一個標準）都算有憑據。
+    # ids：在識別碼統計裡，或原樣出現在送給模型的證據裡（跟摘要文字同一個標準）都算有憑據。
     # 只認統計會誤擋兩種真的有憑據的情況：日誌沒拆欄位、機台與批號只寫在訊息文字裡；以及有拆欄位但沒排進 top_ids 的。
     # 這是字串比對：編出來的 EQP-1 剛好是證據裡 EQP-10 的開頭時擋不到（摘要文字的檢查本來就有同樣的限制）。
-    unknown += [i for i in answer.get("ids") or [] if i not in ids and not (isinstance(i, str) and i.strip() and i in corpus)]
-    # 新格式：chain（由原因到現象）＋ alternatives。舊格式（自訂提示詞可能還在用）：candidates 的第一個當成鏈的唯一一步，其餘當成別的解釋
+    unknown += [i for i in answer.get("ids") or [] if i not in proof.ids and not (isinstance(i, str) and i.strip() and i in proof.corpus)]
+    return unknown
+
+
+def _planned_steps(answer: dict[str, Any]) -> list[tuple[str, Any]]:
+    """回答裡的因果鏈與別的解釋，照順序：[(role, item)]。
+    新格式：chain（由原因到現象）＋ alternatives。舊格式（自訂提示詞可能還在用）：candidates 的第一個當成鏈的唯一一步，其餘當成別的解釋。"""
     as_list = lambda value: value if isinstance(value, list) else []
     legacy = as_list(answer.get("candidates"))
-    planned = ([("chain", item) for item in as_list(answer.get("chain"))[:MAX_CHAIN]] or [("chain", item) for item in legacy[:1]]) \
+    return ([("chain", item) for item in as_list(answer.get("chain"))[:MAX_CHAIN]] or [("chain", item) for item in legacy[:1]]) \
         + [("alternative", item) for item in (as_list(answer.get("alternatives")) or legacy[1:])[:MAX_ALTERNATIVES]]
+
+
+def _graded_steps(planned: list[tuple[str, Any]], proof: Grounding, evidence: dict[str, Any], unknown: list[Any]) -> list[dict[str, Any]]:
+    """每一步檢查憑據、判依據等級：[{source, role, grade, reason}]。找不到憑據的：鏈的第一步加進 unknown（整份不採用），
+    其餘只拿掉那一個。鏈照模型給的因果順序，不重排；別的解釋照等級排（穩定排序）。"""
     candidates: list[dict[str, Any]] = []
     for rank, (role, item) in enumerate(planned):
         name = str((item.get("system") or item.get("source") or "") if isinstance(item, dict) else "").strip()
         if not name:
             raise ValueError("chain／alternatives 的每一項都要有 system")
-        if not grounded(name):
+        if not proof.has(name):
             if rank == 0:   # 鏈的第一步就是結論說的源頭：它沒有憑據，整份不能用
                 unknown.append(name)
             continue        # 其餘的：只拿掉這一個，其他照用
@@ -216,17 +252,8 @@ def read_answer(text: str, evidence: dict[str, Any], *, max_summary_chars: int =
         inferred = str(item.get("kind") or "").strip().lower() == "inference"
         candidates.append({"source": name, "role": role, "grade": "inference" if inferred else evidence_grade(name, evidence),
                            "reason": " ".join(str(item.get("what") or item.get("reason") or "").split())})
-    # 鏈照模型給的因果順序，不重排；別的解釋照等級排（穩定排序）
-    candidates = [c for c in candidates if c["role"] == "chain"] + sorted((c for c in candidates if c["role"] == "alternative"),
-                                                                         key=lambda c: GRADES.index(c["grade"]))
-    # 摘要與理由的文字裡夾數字的識別碼（機台、批號樣式）也要在證據裡找得到：防它只寫在句子裡、沒列進 ids
-    # 泛稱（HTTP2、v2 這類）不在證據裡也會被擋：樣式不合用就改 llm.id_pattern，設成空字串 = 關掉這一項
-    if id_pattern:
-        for sentence in (summary, *(c["reason"] for c in candidates)):
-            unknown += [t for t in re.findall(id_pattern, sentence) if t not in corpus]
-    if unknown:
-        raise ValueError(f"點名了證據裡沒有的名稱：{sorted(set(map(str, unknown)))}")
-    return summary[:max_summary_chars], candidates
+    return [c for c in candidates if c["role"] == "chain"] + sorted((c for c in candidates if c["role"] == "alternative"),
+                                                                   key=lambda c: GRADES.index(c["grade"]))
 
 
 MAX_ACTIONS = 3        # 註記上最多列幾條下一步建議（版面的上限）

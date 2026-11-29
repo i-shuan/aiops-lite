@@ -16,7 +16,7 @@ from src import rca, report
 from src.grafana import Grafana
 from src.logs import LogFields
 from src.grouping import Alert, converge
-from tests.conftest import collect_evidence, SHIFT, recorded_rows, recorded_trace, shifted, shifted_trace, victoria
+from tests.conftest import overview, collect_evidence, SHIFT, recorded_rows, recorded_trace, shifted, shifted_trace, victoria
 from tests.test_main import rows, world  # noqa: F401（fixture）
 
 T0 = datetime(2026, 11, 21, 2, 41, 10, tzinfo=timezone.utc)
@@ -47,7 +47,7 @@ COUNT = "count() as total, count() if"   # 錯誤日誌 0 筆之後多問的那�
 
 
 def line(ev, **kw):
-    return gather.overview_text(gather.overview(ev, **kw))
+    return report.overview_text(overview(ev, **kw))
 
 
 # ── 有什麼 ──
@@ -57,13 +57,13 @@ def test_everything_present_is_listed_with_counts(fake):
     trace["processes"]["p1"]["serviceName"] = "cim-eap"      # 錄下來的 Trace 是 web-portal → mes-api；讓其中一段屬於這張事故的系統
     fake.traces = {trace["traceID"]: trace}
     ev = collect(fake, traces="vt-uid", metrics=gather.MetricOptions(datasource_uid="prom-uid", queries=(METRIC,)))
-    got = gather.overview(ev)
+    got = overview(ev)
     assert got["missing"] == [] and got["off"] == [] and got["failed"] == []
     text = "、".join(got["have"])
     assert text.startswith("告警 3 筆、這些系統之間的關係邊 2 條、錯誤日誌 ")
     for part in ("識別碼", "跨系統時間線", "失敗請求的呼叫鏈 1 條", "指標走勢 1 條"):
         assert part in text
-    assert gather.overview_text(got) == "已有的證據｜" + text   # 什麼都不缺：只有一行
+    assert report.overview_text(got) == "已有的證據｜" + text   # 什麼都不缺：只有一行
 
 
 # ── 錯誤日誌 0 筆：三種原因分得出來，各有下一步 ──
@@ -117,7 +117,7 @@ def test_sources_that_are_not_configured_are_listed_as_not_connected(fake):
 def test_failed_queries_are_reported_as_failed_not_as_missing(fake):
     fake.fail.add("/api/datasources/proxy/uid/")
     ev = collect(fake, traces="vt-uid", metrics=gather.MetricOptions(datasource_uid="prom-uid", queries=(METRIC,)))
-    got = gather.overview(ev)
+    got = overview(ev)
     assert [name for name, _why in got["failed"]] == ["日誌", "呼叫鏈", "指標走勢"] and got["off"] == []
 
 
@@ -211,12 +211,12 @@ def test_source_field_is_optional_but_must_be_a_system_in_the_evidence(fake):
 
 def test_the_annotation_gets_one_brief_line_while_the_llm_gets_the_full_explanation(fake):
     fake.logs = shifted(recorded_rows("count-mismatch"), SHIFT)
-    groups = gather.overview(collect(fake, traces="vt-uid"))
-    brief = gather.overview_brief(groups)
+    groups = overview(collect(fake, traces="vt-uid"))
+    brief = report.overview_brief(groups)
     assert "\n" not in brief and brief.startswith("證據｜已有告警 3 筆")
     assert "缺錯誤日誌（這段時間有 4 筆日誌" in brief and "還看不出" not in brief          # 留原因，不重複講能分析什麼
     assert brief.endswith("沒接指標走勢") and "metrics.queries" not in brief          # 沒接的只列名稱
-    assert "還看不出" in gather.overview_text(groups) and "metrics.queries" in gather.overview_text(groups)
+    assert "還看不出" in report.overview_text(groups) and "metrics.queries" in report.overview_text(groups)
 
 
 def test_logs_without_equipment_or_lot_fields_are_not_reported_as_missing(fake):
