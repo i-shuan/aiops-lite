@@ -15,8 +15,10 @@ from src.main import process, split_batch
 from tests.conftest import SHIFT, recorded_trace, shifted_trace, webhook
 
 T0 = datetime(2026, 11, 21, 2, 41, 10, tzinfo=timezone.utc)  # 樣本裡第一筆告警（MQ）的 startsAt
+# 現行的回答格式。鏈是空的（模型連推測的依據都沒有時可以這樣回）：這裡的測試看的是收斂、退避、註記的版面，
+# 有鏈的情況在 test_candidates.py 與 test_next_steps_from_the_llm_reach_the_annotation_and_never_trigger_anything
 LLM_ANSWER = {"summary": "mq-broker 佇列積壓可能是源頭，下游 cim-eap 的 T3 逾時集中在機台 EQP-CVD-07",
-              "systems": ["mq-broker", "cim-eap"], "ids": ["EQP-CVD-07"]}
+              "chain": [], "alternatives": [], "actions": [], "systems": ["mq-broker", "cim-eap"], "ids": ["EQP-CVD-07"]}
 
 
 @pytest.fixture
@@ -310,7 +312,7 @@ def test_next_steps_from_the_llm_reach_the_annotation_and_never_trigger_anything
 
     def llm(request):
         answer = {**LLM_ANSWER, "ids": [], "summary": "mq-broker 佇列積壓，拖慢 cim-eap",
-                  "candidates": [{"source": "mq-broker", "kind": "evidence", "confidence": 80, "reason": "它的錯誤日誌寫 consumer lag exceeded"}],
+                  "chain": [{"system": "mq-broker", "kind": "evidence", "what": "它的錯誤日誌寫 consumer lag exceeded"}],
                   "actions": ["確認 mq-broker 的 lot.dispatch 佇列有沒有消費者", "重啟 mq-broker 的消費者"]}
         return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(answer, ensure_ascii=False)}}]})
     w.receive("firing_mq", "firing_cim")

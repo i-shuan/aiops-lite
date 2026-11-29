@@ -114,12 +114,13 @@ def ensure_es_datasource(grafana_url: str, admin: str, es_url: str) -> str:
 def build_evidence(scenario: dict, grafana: Grafana, store, now: datetime, settings: Settings):
     alerts = [Alert(f"{scenario['name']}-{i}", "firing", f"rule-{i}", title, service, severity, now - timedelta(seconds=ago), None, {"A": 1})
               for i, (service, title, severity, ago) in enumerate(scenario["alerts"])]
+    # 案例的關係寫成跟 db.calls_touching 一樣的列（caller 呼叫 callee）；收斂只看兩端連不連，不看方向
     edges = list(scenario["edges"])
-    incidents = converge([], alerts, [], edges, now=now, close_after_seconds=300)
+    incidents = converge([], alerts, [], [(e["callee"], e["caller"]) for e in edges], now=now, close_after_seconds=300)
     assert len(incidents) == 1, f"{scenario['name']}：告警沒有收斂成一張事故（{len(incidents)} 張），案例的關係邊要補"
     [incident] = incidents
     evidence = gather.collect_evidence(incident, edges, grafana, logs=store, id_fields=list(settings.id_fields), now=now, limits=settings.evidence)
-    overview = gather.overview_text(gather.overview(evidence, store.fields, settings.evidence.error_levels))
+    overview = report.overview_text(report.overview(evidence, store.fields, settings.evidence.error_levels))
     return evidence, overview
 
 

@@ -1,7 +1,8 @@
 """根因分析寫成一條因果鏈（由原因到現象）加上最多兩個別的解釋，每一步最後帶依據等級：直接證據／間接證據／推測。
-舊格式的 candidates（自訂提示詞可能還在用）：第一個當成鏈的唯一一步，其餘當成別的解釋。這個檔案前半用舊格式測把關，後半測因果鏈。
 原因是模型列的；**等級是程式照證據判定的**（gather.evidence_grade），同一份證據永遠得到同一個等級。模型不給分數：
-它自評的分數同一份證據會飄（實測同一題給過 75、38、35），2026-11-28 起拿掉。模型給的 confidence 欄位一律不看。"""
+它自評的分數同一份證據會飄（實測同一題給過 75、38、35），2026-11-28 起拿掉。模型給的 confidence 欄位一律不看。
+舊的回答格式（頂層 source、candidates 排行）2026-11-29 起不收。前半的 answer()／reply() 是「第一個是鏈的唯一一步，其餘是別的解釋」，
+後半測多步的因果鏈。"""
 from __future__ import annotations
 
 import json
@@ -14,7 +15,7 @@ from src import evidence as gather
 from src import db as dbmod
 from src import rca, report
 from src.grafana import Grafana
-from tests.conftest import collect_evidence
+from tests.conftest import relations, collect_evidence
 from src.grouping import Alert, converge
 from tests.test_main import rows, world  # noqa: F401（fixture）
 
@@ -32,12 +33,17 @@ def incident(*services):
 
 def evidence(fake, es="es"):
     grafana = Grafana("http://grafana.test", "t", transport=fake.transport, retries=0)
-    return collect_evidence(incident(), EDGES, grafana, logs_datasource_uid=es, id_fields=["eqp_id", "lot_id", "carrier_id"], now=NOW)
+    return collect_evidence(incident(), relations(EDGES), grafana, logs_datasource_uid=es, id_fields=["eqp_id", "lot_id", "carrier_id"], now=NOW)
+
+
+def steps(*candidates):
+    """(系統, 模型給的分數, 理由) → 鏈的一步、其餘是別的解釋。分數照樣送：模型可能還會給，程式要不看它。"""
+    as_step = lambda s, c, r: {"system": s, "kind": "evidence", "confidence": c, "what": r}
+    return {"chain": [as_step(*c) for c in candidates[:1]], "alternatives": [as_step(*c) for c in candidates[1:]]}
 
 
 def answer(*candidates, summary="mq-broker 最可能是源頭"):
-    return json.dumps({"summary": summary, "systems": ["mq-broker"], "ids": [],
-                       "candidates": [{"source": s, "confidence": c, "reason": r} for s, c, r in candidates]}, ensure_ascii=False)
+    return json.dumps({"summary": summary, "systems": ["mq-broker"], "ids": [], **steps(*candidates)}, ensure_ascii=False)
 
 
 def test_candidates_get_the_grade_the_evidence_supports_whatever_score_the_model_sends(fake):
@@ -48,7 +54,7 @@ def test_candidates_get_the_grade_the_evidence_supports_whatever_score_the_model
     assert summary == "mq-broker 最可能是源頭"
     assert [(c["source"], c["grade"]) for c in got] == [("mq-broker", "direct"), ("cim-eap", "direct"), ("amhs-mcs", "direct")]
     assert all("confidence" not in c for c in got)
-    assert [c["role"] for c in got] == ["chain", "alternative", "alternative"]     # 舊格式：第一個是鏈，其餘是別的解釋
+    assert [c["role"] for c in got] == ["chain", "alternative", "alternative"]
     assert report.chain_text(got).splitlines() == ["經過｜mq-broker：它的錯誤日誌寫 consumer lag（直接證據）",
                                                    "另一種可能｜cim-eap：T3 逾時（直接證據）", "另一種可能｜amhs-mcs：只是下游（直接證據）"]
 
@@ -114,7 +120,7 @@ def test_two_systems_blaming_each_other_are_both_direct_the_grade_cannot_say_who
 
 def test_the_chain_and_the_alternatives_are_limited(fake):
     _summary, got = rca.read_answer(answer(*[("mq-broker", 20, f"理由{i}") for i in range(6)]), evidence(fake))
-    assert [c["role"] for c in got] == ["chain"] + ["alternative"] * rca.MAX_ALTERNATIVES            # 舊格式：一步＋兩個別的解釋
+    assert [c["role"] for c in got] == ["chain"] + ["alternative"] * rca.MAX_ALTERNATIVES            # 一步＋最多兩個別的解釋
     long = json.dumps({"summary": "x", "systems": [], "ids": [], "chain": [{"system": "mq-broker", "what": f"第{i}步"} for i in range(9)],
                        "alternatives": [{"system": "cim-eap", "what": f"別的{i}"} for i in range(9)]}, ensure_ascii=False)
     _summary, got = rca.read_answer(long, evidence(fake))
@@ -130,10 +136,20 @@ def test_invented_names_in_candidates_reject_the_whole_answer(fake, bad, message
         rca.read_answer(answer(bad), evidence(fake))
 
 
-def test_answers_without_candidates_still_work(fake):
+def test_answers_without_a_chain_still_work(fake):
     old = json.dumps({"summary": "mq-broker 可能是源頭", "systems": ["mq-broker"], "ids": []}, ensure_ascii=False)
     assert rca.read_answer(old, evidence(fake)) == ("mq-broker 可能是源頭", [])
     assert rca.read_answer(old, evidence(fake))[0] == "mq-broker 可能是源頭"
+
+
+def test_the_old_answer_format_is_no_longer_read(fake):
+    """2026-11-29 起不收舊格式：candidates 排行與頂層 source 寫了也當成沒有（不會變成鏈，編出來的 source 也不會讓整份退回）。"""
+    old = json.dumps({"summary": "mq-broker 可能是源頭", "source": "nonexistent-svc", "systems": ["mq-broker"], "ids": [],
+                      "candidates": [{"source": "mq-broker", "confidence": 90, "reason": "它的錯誤日誌寫 consumer lag"}]}, ensure_ascii=False)
+    assert rca.read_answer(old, evidence(fake)) == ("mq-broker 可能是源頭", [])
+    keyed_old = json.dumps({"summary": "x", "chain": [{"source": "mq-broker", "reason": "舊的鍵名"}]}, ensure_ascii=False)
+    with pytest.raises(ValueError, match="system"):                     # 每一步要用 system、what：舊的 source、reason 不認
+        rca.read_answer(keyed_old, evidence(fake))
 
 
 def test_annotation_lists_causes_under_the_analysis_line_and_escapes_them():
@@ -198,8 +214,7 @@ def field_evidence(*messages):
 
 
 def reply(summary, *candidates, systems=()):
-    return json.dumps({"summary": summary, "systems": list(systems), "ids": [],
-                       "candidates": [{"source": s, "confidence": c, "reason": r} for s, c, r in candidates]}, ensure_ascii=False)
+    return json.dumps({"summary": summary, "systems": list(systems), "ids": [], **steps(*candidates)}, ensure_ascii=False)
 
 
 def test_a_component_named_in_the_log_text_may_be_the_cause_without_any_edge():
@@ -253,12 +268,12 @@ def test_a_cause_the_model_marks_as_inferred_is_a_guess_whatever_evidence_the_sy
     """模型自己標成 inference 的一律是推測：就算那個系統有直接證據（instana-agent 有新的錯誤），這一條講的機制是猜的。
     只會往下調；模型標 evidence 不會讓等級變高（db-host 只是字面出現在日誌裡 → 間接證據）。"""
     ev = field_evidence("Cannot connect to MariaDb at db-host:3306")
-    raw = json.dumps({"summary": "instana-agent 的感測器連不上 MariaDb，所以一直報錯", "systems": [], "ids": [], "candidates": [
-        {"source": "instana-agent", "kind": "inference", "confidence": 85, "reason": "也可能是感測器的帳密設定錯了，日誌沒有寫"},
-        {"source": "MariaDb", "kind": "evidence", "confidence": 20, "reason": "日誌直接寫 Cannot connect to MariaDb"},
-        {"source": "db-host", "kind": "evidence", "confidence": 99, "reason": "主機可能關機了"}]}, ensure_ascii=False)
+    raw = json.dumps({"summary": "instana-agent 的感測器連不上 MariaDb，所以一直報錯", "systems": [], "ids": [], "chain": [
+        {"system": "instana-agent", "kind": "inference", "confidence": 85, "what": "也可能是感測器的帳密設定錯了，日誌沒有寫"}],
+        "alternatives": [{"system": "MariaDb", "kind": "evidence", "confidence": 20, "what": "日誌直接寫 Cannot connect to MariaDb"},
+                         {"system": "db-host", "kind": "evidence", "confidence": 99, "what": "主機可能關機了"}]}, ensure_ascii=False)
     _summary, candidates = rca.read_answer(raw, ev)
-    # 舊格式：第一個（instana-agent，模型標成推測）是鏈；其餘是別的解釋，照等級排
+    # 鏈只有一步（instana-agent，模型標成推測）；別的解釋照等級排
     assert [(c["source"], c["role"], c["grade"]) for c in candidates] == [
         ("instana-agent", "chain", "inference"), ("MariaDb", "alternative", "direct"), ("db-host", "alternative", "direct")]
     assert report.chain_text(candidates).splitlines() == [
@@ -269,7 +284,8 @@ def test_a_cause_the_model_marks_as_inferred_is_a_guess_whatever_evidence_the_sy
 
 def test_answers_without_the_kind_field_keep_working_and_the_prompt_asks_for_why():
     ev = field_evidence("Cannot connect to MariaDb at db-host:3306")
-    _s, candidates = rca.read_answer(reply("連不上 MariaDb", ("MariaDb", 80, "日誌寫的")), ev)   # 自訂提示詞可能沒有 kind
+    no_kind = json.dumps({"summary": "連不上 MariaDb", "chain": [{"system": "MariaDb", "what": "日誌寫的"}]}, ensure_ascii=False)
+    _s, candidates = rca.read_answer(no_kind, ev)                       # 自訂提示詞可能沒有 kind
     assert candidates == [{"source": "MariaDb", "role": "chain", "grade": "direct", "reason": "日誌寫的"}]
     for part in ("為什麼會發生", "kind", "inference", "不要給分數", "由程式照證據判定", "不要只寫哪個系統是源頭", "有多少證據就分析多少"):
         assert part in rca.SYSTEM_PROMPT
@@ -280,8 +296,7 @@ def test_answers_without_the_kind_field_keep_working_and_the_prompt_asks_for_why
 
 def with_actions(*actions):
     return json.dumps({"summary": "instana-agent 的感測器連不上 MariaDb", "systems": [], "ids": [], "actions": list(actions),
-                       "candidates": [{"source": "MariaDb", "kind": "evidence", "confidence": 80, "reason": "日誌寫 Cannot connect to MariaDb"}]},
-                      ensure_ascii=False)
+                       "chain": [{"system": "MariaDb", "kind": "evidence", "what": "日誌寫 Cannot connect to MariaDb"}]}, ensure_ascii=False)
 
 
 def test_next_steps_are_listed_cut_and_limited():

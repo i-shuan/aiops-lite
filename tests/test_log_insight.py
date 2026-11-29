@@ -16,7 +16,7 @@ from src.grafana import Grafana
 from src.logs import LogFields, VictoriaLogs
 from src.grouping import Alert, converge
 from src.config import ConfigError, Settings
-from tests.conftest import overview, collect_evidence, SHIFT, log_row, recorded_rows, shifted
+from tests.conftest import relations, overview, collect_evidence, SHIFT, log_row, recorded_rows, shifted
 
 T0 = datetime(2026, 11, 21, 2, 41, 10, tzinfo=timezone.utc)
 NOW = T0 + timedelta(seconds=64)
@@ -33,7 +33,7 @@ def incident(*services):
 
 def collect(fake, inc=None, **kw):
     grafana = Grafana("http://grafana.test", "t", transport=fake.transport, retries=0)
-    return collect_evidence(inc or incident(), EDGES, grafana, logs_datasource_uid="vl",
+    return collect_evidence(inc or incident(), relations(EDGES), grafana, logs_datasource_uid="vl",
                                 id_fields=["eqp_id", "lot_id", "carrier_id"], now=NOW, **kw)
 
 

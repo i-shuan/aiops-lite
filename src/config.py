@@ -320,18 +320,21 @@ def warn_levels(logs: dict[str, Any], default: tuple[str, ...]) -> tuple[str, ..
     return tuple(v.strip() for v in value)
 
 
+PROMPT_FIELDS = ("summary", "chain", "systems", "ids")   # 自訂提示詞一定要寫到的輸出欄位（rca.read_answer 讀的）
+
+
 def read_prompt(path: str, base_dir: Path | None) -> str:
-    """讀 llm.system_prompt_file。提示詞一定要保留輸出格式（summary／systems／ids 的 JSON），不然回答解析不了。"""
+    """讀 llm.system_prompt_file。提示詞一定要保留輸出格式（summary／chain／systems／ids 的 JSON），不然回答解析不了。"""
     if not path:
         return ""
     file = Path(path) if Path(path).is_absolute() or base_dir is None else base_dir / path
     if not file.exists():
         raise ConfigError(f"llm.system_prompt_file 指到的檔案不存在：{file}")
     prompt = file.read_text(encoding="utf-8").strip()
-    lacking = [word for word in ("summary", "systems", "ids") if word not in prompt]
+    lacking = [word for word in PROMPT_FIELDS if word not in prompt]
     if lacking:
         raise ConfigError(f"llm.system_prompt_file 的提示詞少了輸出格式的欄位名稱 {lacking}："
-                          f"必須要求模型只輸出含 summary、systems、ids 的 JSON（照 src/rca.py 的 SYSTEM_PROMPT 改）")
+                          f"必須要求模型只輸出含 {'、'.join(PROMPT_FIELDS)} 的 JSON（照 src/rca.py 的 SYSTEM_PROMPT 改）")
     return prompt
 
 

@@ -173,8 +173,7 @@ record("search_errors", lambda: vlogs("factory").search_errors(SERVICES, START, 
 record("search_errors_size_2", lambda: vlogs("factory").search_errors(SERVICES, START, END, 2))
 record("search_errors_window", lambda: vlogs("factory").search_errors(SERVICES, BASE - timedelta(seconds=450), BASE - timedelta(seconds=390), 50))
 record("search_errors_unparsed", lambda: vlogs("unparsed", K8S).search_errors(["cim-eap", "mq-broker"], START, END, 50))
-record("error_profile", lambda: vlogs("factory").error_profile(SERVICES, START, END, warn_levels=("WARN", "WARNING"), first_n=2))
-record("error_profile_warnings", lambda: vlogs("count-no-errors").error_profile(SERVICES, START, END, warn_levels=("WARN", "WARNING")))
+record("error_profile", lambda: vlogs("factory").error_profile(SERVICES, START, END, first_n=2))
 record("count_phrases", lambda: vlogs("factory").count_phrases(
     [("cim-eap", ["timeout", "waiting", "reply"], ("ERROR",)), ("cim-eap", ["equipment", "disconnected"], ("ERROR",)),
         ("mq-broker", ["consumer", "lag", "exceeded", "on", "queue", "lot.dispatch"], ("ERROR",)),

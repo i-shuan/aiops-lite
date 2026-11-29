@@ -262,8 +262,8 @@ def test_a_system_known_only_from_a_relation_may_be_named_but_only_as_a_guess():
           "edges": [gather.relation({"caller": "mes-api", "callee": "mes-db", "source": "service_graph", "last_seen": "x", "times": 3})],
           "error_logs": [], "error_patterns": [], "warnings": [], "id_counts": {}, "timelines": [], "call_chains": [], "metrics": [], "notes": []}
     assert ev["edges"] == [{"upstream": "mes-db", "downstream": "mes-api", "source": "service_graph", "last_seen": "x", "times": 3}]
-    answer = json.dumps({"summary": "目前只能推測 mes-db 有狀況", "systems": [], "ids": [], "candidates": [
-        {"source": "mes-db", "kind": "evidence", "confidence": 90, "reason": "mes-api 會呼叫 mes-db"}]}, ensure_ascii=False)
+    answer = json.dumps({"summary": "目前只能推測 mes-db 有狀況", "systems": [], "ids": [], "chain": [
+        {"system": "mes-db", "kind": "evidence", "confidence": 90, "what": "mes-api 會呼叫 mes-db"}]}, ensure_ascii=False)
     _s, [candidate] = rca.read_answer(answer, ev)
     assert (candidate["source"], candidate["grade"]) == ("mes-db", "inference")   # 有呼叫路徑不是這次出事的證據：模型標 evidence、給 90 分也一樣
 
