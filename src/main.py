@@ -29,7 +29,7 @@ from src import graph, promql
 from src import logs as logstores
 from src import outputs as outlets
 from src import traces as tracestores
-from src.grafana import Grafana, GrafanaError
+from src.grafana import Grafana, GrafanaError, explore_url, metric_explore_query
 
 from src.config import ConfigError, Settings
 
@@ -220,6 +220,31 @@ def process(settings: Settings, *, now: datetime | None = None, grafana_transpor
     return summary
 
 
+MAX_EXPLORE_METRICS = 5   # 「快速檢視｜Metrics」最多放幾條查詢（設定的查詢 × 事故的系統）。網址長度的上限，未驗證泛化
+
+
+def explore_links(settings: Settings, grafana: Grafana, inc: grouping.Incident) -> list[tuple[str, str]]:
+    """註記上「快速檢視」那一行：有設定的來源各一個 Grafana Explore 連結，時間窗跟這張事故的證據一樣（結案的到結案時間，
+    還沒結案的到現在）。網址全部由程式照設定組，不經 LLM，也不打任何 API。"""
+    start = inc.started_at - timedelta(minutes=settings.evidence.window_padding_minutes)
+    end = inc.ended_at if inc.status == "closed" and inc.ended_at else None
+    out = []
+    logs, traces = log_store(settings, grafana), trace_store(settings, grafana)
+    if logs is not None:
+        out.append(("Logs", explore_url(settings.grafana_url, {"type": logs.explore_type, "uid": settings.logs_datasource_uid},
+                                        [logs.explore_query(inc.services)], start, end)))
+    if settings.metrics.datasource_uid and settings.metrics.queries:
+        exprs = [q.expr.replace(gather.SERVICE_PLACEHOLDER, promql.string(s)) for q in settings.metrics.queries for s in inc.services
+                 if not q.services or s in q.services][:MAX_EXPLORE_METRICS]
+        if exprs:
+            out.append(("Metrics", explore_url(settings.grafana_url, {"type": "prometheus", "uid": settings.metrics.datasource_uid},
+                                               [metric_explore_query(e) for e in exprs], start, end)))
+    if traces is not None:
+        out.append(("Traces", explore_url(settings.grafana_url, {"type": traces.explore_type, "uid": settings.traces_datasource_uid},
+                                          [traces.explore_query(inc.services, inc.trace_id)], start, end)))
+    return out
+
+
 def _wait_out(inc: grouping.Incident, now: datetime) -> None:
     """退避中：不查日誌、不打 LLM。摘要退回原始版本，但成員變了要跟著更新（誠實：沒有分析過）。
     註記上直接列的那幾行證據是上次收集的，照舊；只有第一行（哪些告警響了）跟著現在的成員更新。"""
@@ -229,12 +254,12 @@ def _wait_out(inc: grouping.Incident, now: datetime) -> None:
     raw = report.failure_line(kind, inc.llm_failures, wait) if kind else f"[未經分析] {report.raw_summary(inc)}"
     # 剩幾分鐘每一輪都在變：失敗的說明只比是哪一種失敗，那個數字不同不算內容變了
     stable = lambda failure, text: ("failure", failure) if failure else ("text", text)
-    waiting = replace(inc, summary=raw, analyzed=False, chain=[], next_steps=[], failure_kind=kind)
+    waiting = replace(inc, summary=raw, analyzed=False, chain=[], failure_kind=kind)
     texts = report.notes(waiting)
-    if (stable(inc.failure_kind, inc.summary), inc.analyzed, inc.candidates, inc.evidence_note, inc.suggestions) != \
-            (stable(kind, raw), False, texts[0], texts[2], texts[1]):
-        inc.summary, inc.analyzed, inc.chain, inc.next_steps, inc.failure_kind = raw, False, [], [], kind
-        inc.candidates, inc.suggestions, inc.evidence_note = texts
+    if (stable(inc.failure_kind, inc.summary), inc.analyzed, inc.candidates, inc.evidence_note) != \
+            (stable(kind, raw), False, *texts):
+        inc.summary, inc.analyzed, inc.chain, inc.failure_kind = raw, False, [], kind
+        inc.candidates, inc.evidence_note = texts
         inc.changed, inc.annotated = True, False
     log.debug("事故 %s 的 LLM 分析退避中，%s 之前不再試", inc.uid, inc.llm_next_try.isoformat())
 
@@ -253,7 +278,7 @@ def _analyze(settings: Settings, db: Database, grafana: Grafana, inc: grouping.I
                 (graph.mentions(evidence["error_logs"], db.known_systems() | set(inc.services)), "log", [])):
             if pairs:
                 db.record_calls(pairs, source, now, settings.graph_retention_days, messaging)
-    before = (inc.summary, inc.analyzed, inc.evidence_note, inc.candidates, inc.suggestions)
+    before = (inc.summary, inc.analyzed, inc.evidence_note, inc.candidates)
     # 「證據」那幾行由程式從實際撈到的結果產生；同一份也交給 LLM，讓它講得出缺的是哪一種
     groups = report.overview(evidence, settings.log_fields, settings.evidence.error_levels)
     inc.evidence_brief = report.overview_brief(groups)   # 註記上只放一行；完整的說明交給 LLM
@@ -261,7 +286,8 @@ def _analyze(settings: Settings, db: Database, grafana: Grafana, inc: grouping.I
                            model=settings.llm_model, transport=llm_transport, options=settings.llm,
                            overview_text=report.overview_text(groups))
     inc.summary, inc.analyzed, reason = got.line, got.analyzed, got.reason
-    inc.chain, inc.next_steps, inc.failure_kind, inc.facts = list(got.chain), list(got.next_steps), "", []
+    inc.chain, inc.failure_kind, inc.facts = list(got.chain), "", []
+    inc.trace_id = next((c["trace_id"] for c in evidence["call_chains"]), "")
     if can_analyze and inc.analyzed:
         if inc.llm_failures or inc.llm_next_try:
             inc.llm_failures, inc.llm_next_try, inc.changed = 0, None, True
@@ -274,8 +300,8 @@ def _analyze(settings: Settings, db: Database, grafana: Grafana, inc: grouping.I
         inc.failure_kind, inc.facts = got.failure, report.collected_facts(evidence)
         errors.append(f"事故 {inc.uid} 未經 LLM 分析（連續第 {inc.llm_failures} 次）：{reason}；{delay} 秒後再試")
     # 沒設定 LLM 不是故障：不算失敗、不退避，第 2 行是原始摘要
-    inc.candidates, inc.suggestions, inc.evidence_note = report.notes(inc)
-    if (inc.summary, inc.analyzed, inc.evidence_note, inc.candidates, inc.suggestions) != before:
+    inc.candidates, inc.evidence_note = report.notes(inc)
+    if (inc.summary, inc.analyzed, inc.evidence_note, inc.candidates) != before:
         inc.changed, inc.annotated = True, False
 
 
@@ -293,9 +319,9 @@ def _write_out(settings: Settings, db: Database, grafana: Grafana, outputs: outl
         if inc.annotated:
             continue
         try:
-            inc.annotation_id = grafana.upsert_annotation(
-                inc.annotation_id, report.uid_tag(inc.uid), report.render(inc, settings.grafana_url, settings.tz,
-                                                                    settings.annotation_max_rule_links))
+            body = report.render(inc, settings.grafana_url, settings.tz, settings.annotation_max_rule_links,
+                                 explore=explore_links(settings, grafana, inc))
+            inc.annotation_id = grafana.upsert_annotation(inc.annotation_id, report.uid_tag(inc.uid), body)
             inc.annotated = True
             written.append(inc)
         except GrafanaError as e:

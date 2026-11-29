@@ -79,10 +79,11 @@ def test_cascade_becomes_one_incident_one_llm_call_one_annotation_then_closes(wo
     assert inc["alert_count"] == 3 and inc["analyzed"] and rows(w, dbmod.inbox) == []
     assert len(w.fake.annotations) == 1 and len(w.llm_calls) == 1  # 三個告警只問一次 LLM、只寫一筆註記
     note = w.fake.annotations[inc["annotation_id"]]
-    l1, l2, proof, l3 = note["text"].split("<br>")   # 這個模型回答沒有列可能原因；證據只佔一行，放在最後一行之前
+    l1, l2, proof, quick, l3 = note["text"].split("<br>")   # 這個模型回答沒有列可能原因；證據只佔一行，接著是快速檢視、最後一行
     assert l1 == "【P1・進行中】受影響系統：amhs-mcs、cim-eap、mq-broker｜收斂告警 3 筆"
     assert l2.startswith("根因分析｜[LLM 推論] ") and "EQP-CVD-07" in l2 and "10:41 ～ 進行中（台灣時間）" in l3
     assert proof.startswith("證據｜已有告警 3 筆、這些系統之間的關係邊 2 條、錯誤日誌 ") and proof.endswith("；沒接呼叫鏈、指標走勢")
+    assert quick.startswith('快速檢視｜<a href="') and quick.endswith(">Logs</a>")          # 只接了日誌：只有 Logs 一個連結
     assert inc["evidence_note"] and "【0. 證據概況" in w.llm_calls[0]["messages"][1]["content"]
     assert note["time"] == int(T0.timestamp() * 1000) and "open" in note["tags"]
     prompt = w.llm_calls[0]["messages"][1]["content"]
@@ -307,28 +308,29 @@ def test_config_mistakes_are_rejected_at_startup(tmp_path, text, message):
 
 
 def test_next_steps_from_the_llm_reach_the_annotation_and_never_trigger_anything(world):
-    """LLM 的下一步建議寫在可能原因底下。它只是文字：就算寫了「重啟」，也不會有任何修復請求。"""
+    """LLM 的建議接在每一條原因後面（2026-11-29 起；原本是底下另一行「下一步建議｜…」）。它只是文字：就算寫了「重啟」，也不會有任何修復請求。"""
     w = world
 
     def llm(request):
         answer = {**LLM_ANSWER, "ids": [], "summary": "mq-broker 佇列積壓，拖慢 cim-eap",
-                  "chain": [{"system": "mq-broker", "kind": "evidence", "what": "它的錯誤日誌寫 consumer lag exceeded"}],
-                  "actions": ["確認 mq-broker 的 lot.dispatch 佇列有沒有消費者", "重啟 mq-broker 的消費者"]}
+                  "chain": [{"system": "mq-broker", "kind": "evidence", "what": "它的錯誤日誌寫 consumer lag exceeded",
+                             "action": "確認 mq-broker 的 lot.dispatch 佇列有沒有消費者，沒有就重啟消費者"}]}
         return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(answer, ensure_ascii=False)}}]})
     w.receive("firing_mq", "firing_cim")
     w.run(64, llm=httpx.MockTransport(llm))
     [inc] = rows(w, dbmod.incidents)
-    assert inc["suggestions"] == "下一步建議｜1) 確認 mq-broker 的 lot.dispatch 佇列有沒有消費者；2) 重啟 mq-broker 的消費者"
     lines = w.fake.annotations[inc["annotation_id"]]["text"].split("<br>")
-    assert lines[2].startswith("經過｜mq-broker：") and lines[3] == inc["suggestions"] and lines[4].startswith("證據｜")
+    assert lines[2] == "• mq-broker：它的錯誤日誌寫 consumer lag exceeded → 建議：確認 mq-broker 的 lot.dispatch 佇列有沒有消費者，沒有就重啟消費者"
+    assert lines[3].startswith("證據｜") and not any(l.startswith("下一步建議") for l in lines)
     assert [r for r in rows(w, dbmod.deliveries) if r["channel"] == "remediation"] == []   # 建議不會變成修復請求
     [sent] = [json.loads(r["payload"]) for r in rows(w, dbmod.deliveries) if r["channel"] == "incident_api"]
-    assert sent["schema"] == "aiops-lite.incident.v3" and sent["root_cause"]["suggestions"].startswith("1) 確認 mq-broker")
-    # v3：因果鏈的每一步與別的解釋分開給，前綴（經過｜、↳、另一種可能｜）拿掉，結尾的依據等級留著
-    assert sent["root_cause"]["chain"] and sent["root_cause"]["chain"][0].startswith("mq-broker：") and sent["root_cause"]["chain"][0].endswith("）")
-    assert sent["root_cause"]["alternatives"] == [] and "candidates" not in sent["root_cause"]
+    # v4：每一步是物件，建議綁在那一步上；等級是代碼（direct／indirect／inference），不是機率
+    assert sent["schema"] == "aiops-lite.incident.v4" and "suggestions" not in sent["root_cause"]
+    assert sent["root_cause"]["chain"] == [{"system": "mq-broker", "what": "它的錯誤日誌寫 consumer lag exceeded", "grade": "direct",
+                                            "action": "確認 mq-broker 的 lot.dispatch 佇列有沒有消費者，沒有就重啟消費者"}]
+    assert sent["root_cause"]["alternatives"] == []
     w.run(64 + 61, llm=httpx.MockTransport(lambda r: (_ for _ in ()).throw(httpx.ConnectError("down"))))
-    assert rows(w, dbmod.incidents)[0]["suggestions"] == inc["suggestions"]             # 沒有重新分析的輪次：建議照舊
+    assert rows(w, dbmod.incidents)[0]["candidates"] == inc["candidates"]                # 沒有重新分析的輪次：原因與建議照舊
 
 
 def test_zero_debounce_is_allowed_but_zero_followup_is_not(tmp_path):

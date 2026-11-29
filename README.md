@@ -24,7 +24,7 @@ Grafana 告警規則 ──Webhook──▶ aiops-lite ──Editor Token 經 Gr
 | 進 | Grafana 告警 Webhook：Bearer 驗證，先落地進資料庫再回 200（存不進去回 503，Grafana 會重送） | 唯一的入口 |
 | 查資料 | 一把 Grafana Editor Token，全部經資料源代理 | 嚴禁直連日誌、Trace、指標資料庫與產線資料庫 |
 | 出 1 | Grafana 註記：一張事故一筆，原地更新；標籤變了（結案、升級、新系統加入）刪掉重建 | 實作 |
-| 出 2 | 事故 API：開單（`opened`）、更新（`updated`）、結案（`closed`）時 POST，`schema: aiops-lite.incident.v3` | 沒設網址＝佔位；**格式自訂、未對接** |
+| 出 2 | 事故 API：開單（`opened`）、更新（`updated`）、結案（`closed`）時 POST，`schema: aiops-lite.incident.v4` | 沒設網址＝佔位；**格式自訂、未對接** |
 | 出 3 | 修復請求：規則上貼了 `aiops_remediation=<流程名稱>` 的告警在響時 POST，`schema: aiops-lite.remediation.v1` | 預設關閉；**格式自訂、未對接** |
 
 除此之外不對外做任何事：不重啟、不改設定、不起子行程。
@@ -204,7 +204,7 @@ Grafana、只跑 1 個副本。多個 cluster 或廠區共用一個 Grafana 時�
 ## 7. LLM 分析與把關
 
 **模型回答的格式**：一句結論（為什麼會發生）、一條**因果鏈**（`chain`：由原因到現象，1～4 步，每一步是系統、`evidence` 或 `inference`、
-一到兩句發生了什麼與依據）、最多 2 個別的解釋（`alternatives`）、1～3 條下一步建議、點名的系統與識別碼。**模型不給分數**。
+一到兩句發生了什麼與依據、選填的 `action`＝針對這一步的確認或處置）、最多 2 個別的解釋（`alternatives`，格式一樣）、點名的系統與識別碼。**模型不給分數**。
 只認這一種格式：舊的頂層 `source` 與 `candidates` 排行 2026-11-29 起不讀（寫了當成沒有）；自訂提示詞（`llm.system_prompt_file`）一定要寫到 `summary`、`chain`、`systems`、`ids`，不然啟動時報錯。
 
 為什麼是鏈不是排行榜（2026-11-28）：憑證與握手、名稱解析與被解析的對象、逾時與熔斷，這類問題是兩端共同構成的，
@@ -212,14 +212,15 @@ Grafana、只跑 1 個副本。多個 cluster 或廠區共用一個 Grafana 時�
 
 | 規則 | 做法 |
 | --- | --- |
-| 依據等級由程式判定 | 鏈的每一步與每個別的解釋後面標「直接證據／間接證據／推測」，是程式照證據算的（`evidence.evidence_grade`），同一份證據永遠得到同一個等級；講的是指向這個系統的證據有多直接，不是機率、也不保證推理對。模型自評的分數已經拿掉（2026-11-28）：同一份證據它會給 75、38、35 |
+| 依據等級由程式判定 | 鏈的每一步與每個別的解釋都有依據等級，是程式照證據算的（`evidence.evidence_grade`），同一份證據永遠得到同一個等級；講的是指向這個系統的證據有多直接，不是機率、也不保證推理對。模型自評的分數已經拿掉（2026-11-28）：同一份證據它會給 75、38、35。**註記上不印等級**（使用者決定，2026-11-29），別的解釋還是照等級排，事故 API 的每一項帶 `grade` |
 | 直接證據 | 那個系統自己有事故前沒出現過的錯誤（`new=true`）；或呼叫鏈的失敗點停在它；或別的系統的錯誤日誌原樣指名它 |
 | 間接證據 | 名稱出現在日誌、警告、時間線、呼叫鏈、請求的日誌、指標裡，但不符合上面任何一條：只有警告、平常就有或數不出次數的錯誤、指標變化 |
 | 推測 | 只出現在告警與關係邊裡；或模型自己標成 `inference` 的（只會往下調，不會往上） |
 | 順序 | 鏈照模型說的因果順序，程式不重排；別的解釋照等級排（直接證據在前） |
 | 點名要有憑據 | 有告警、在關係邊或呼叫鏈裡，或名稱原樣（不分大小寫、至少 3 個字）出現在送給模型的證據文字裡。找不到的：鏈的第一步或結論提到它 → 整份不採用；排在後面的 → 只拿掉那一個 |
-| 機台、批號 | 證據裡找不到 → 整份不採用；下一步建議裡出現找不到的識別碼 → 只拿掉那一條 |
-| 下一步建議 | 只是給值班人員看的文字：程式不照著做任何事，也不准拿它觸發或選擇修復流程 |
+| 機台、批號 | 證據裡找不到 → 整份不採用；某一步的建議裡出現找不到的識別碼 → 只清掉那一步的建議，那一步照留 |
+| 快速檢視 | 有設定的來源各一個 Grafana Explore 連結：日誌（這些系統的全部日誌）、指標（設定的查詢，系統名稱代進去，最多 5 條）、Trace（這次撈到的呼叫鏈有編號就直接開那一條，沒有就搜這些系統失敗的 Trace）。時間窗跟證據一樣，結案的到結案時間、還沒結案的到現在。**網址全部由程式組**，不經 LLM，也不打任何 API。實測在 Grafana 13.0.7 打得開、查詢有帶進去（VictoriaLogs、Elasticsearch、VictoriaTraces、Tempo、VictoriaMetrics） |
+| 建議（每一步的 `action`） | 接在那一條原因後面（2026-11-29 起；原本是底下另一行「下一步建議｜…」，值班人員要自己對哪一條建議對哪一個原因）。只是給值班人員看的文字：程式不照著做任何事，也不准拿它觸發或選擇修復流程 |
 | LLM 不通、格式不對、整份不採用 | 第 2 行寫 `[未經分析]` 加原因與什麼時候再試，底下直接列程式收集到的證據原文與筆數（最多 5 行；錯誤種類照事故期間的筆數由多到少，「新出現」只是標示、不影響順序），不加排名或判斷字眼。退避期間第 2 行照上次真正的失敗種類寫（連不上／回答沒有通過檢查）。指數退避（60 秒起、每次加倍、最多 1800 秒，成功歸零），狀態存資料庫，重啟不重置 |
 
 **註記怎麼讀**：
@@ -227,18 +228,18 @@ Grafana、只跑 1 個副本。多個 cluster 或廠區共用一個 Grafana 時�
 ```
 【P2・進行中】受影響系統：eap、service-b｜收斂告警 2 筆
 根因分析｜[LLM 推論] service-b 處理 eap.events 時因 lot_id 缺失觸發 KeyError，handler 崩潰…
-經過｜eap：送出的 eap.events 沒有 lot_id…（推測）
-↳ service-b：handler 取不到 lot_id，KeyError 崩潰…（直接證據）
-另一種可能｜service-b：欄位預期有誤…（推測）
-下一步建議｜1) 檢查 eap.events 的訊息內容…；2) 核對 service-b 處理 eap.events 的欄位規格…
+• eap：送出的 eap.events 沒有 lot_id… → 建議：檢查 eap 送出的 eap.events 訊息內容有沒有 lot_id
+• service-b：handler 取不到 lot_id，KeyError 崩潰… → 建議：核對 service-b 處理 eap.events 的欄位規格
+• [另一種可能] service-b：欄位預期有誤…
 證據｜已有告警 2 筆、…；缺…（原因）；沒接…
+快速檢視｜Logs｜Metrics｜Traces                                ← 各是一個 Grafana Explore 連結，有設定的來源才有
 自動修復｜restart-mq-consumer（mq-broker：佔位，沒有送出）      ← 規則有貼修復標籤才有
 2026-11-27 19:51 ～ 進行中（台灣時間）｜調整優先權：<規則連結>
 ```
 
 ## 8. 出口
 
-- **事故 API**（`outputs.incident_api.url`／`token`）：內容是事故、成員告警、根因分析（摘要、因果鏈 `chain`、別的解釋 `alternatives`、`suggestions`）、證據那一行、註記的 id 與標籤。
+- **事故 API**（`outputs.incident_api.url`／`token`）：內容是事故、成員告警、根因分析（摘要、因果鏈 `chain`、別的解釋 `alternatives`；每一項是 `{system, what, grade, action}`，`grade` 是 `direct`／`indirect`／`inference`，`action` 是那一步的建議）、證據那一行、註記的 id 與標籤。
   同樣的內容只送一次；失敗每一輪再試、最多 10 次，不影響註記。只支援 `Authorization: Bearer`。
 - **修復請求**（`outputs.remediation.url`／`token`／`enabled`）：跑哪個流程**只看規則上的 `aiops_remediation` 標籤**（人事先寫好的），
   LLM 的推論不觸發、也不選流程；只對還在響的告警、還沒結案的事故送；同一張事故、同一條告警、同一個流程只送一次；預設 `enabled: false`。
@@ -343,7 +344,7 @@ metrics:
 | `timezone`、`log_level` | `Asia/Taipei`、`INFO` | `DEBUG` 會記下送給 LLM 的內容與原始回應 |
 
 刻意不開放設定的內部常數（都是版面或查詢量的上限，沒有判斷門檻，多數**未驗證泛化**）：因果鏈最多 4 步、別的解釋最多 2 個、依據等級的判定規則（三級，見第 7 節）、最後一筆錯誤往回找 24 小時且最多 5 個系統、一種錯誤最多列 5 個會變的數字、
-名稱比對至少 3 個字、關係最多 20 條、合併時最多取回 5 條失敗的 Trace、連結最多追 3 條、下一步建議最多 3 條各 120 字、
+名稱比對至少 3 個字、關係最多 20 條、合併時最多取回 5 條失敗的 Trace、連結最多追 3 條、每一步的建議最多 120 字、
 LLM 不通時最多列 5 行證據、延遲取第 95 百分位、查詢區間最長一天。各自在程式裡的位置與理由寫在旁邊的註解。
 
 ## 11. 部署與上線
@@ -354,7 +355,7 @@ LLM 不通時最多列 5 行證據、延遲取第 95 百分位、查詢區間最
 | --- | --- | --- |
 | 1 | 服務帳號 | Administration → Service accounts：角色 **Editor**，產生 Token |
 | 2 | 外掛 | **只有日誌放 VictoriaLogs 時**：裝 `victoriametrics-logs-datasource`（實測 0.34.0） |
-| 3 | 資料源 | 日誌（VictoriaLogs 或 Elasticsearch）、Trace（Jaeger 指到 VictoriaTraces 的 `/select/jaeger`，或 Tempo）、指標（Prometheus 型別指到 VictoriaMetrics）；uid 從網址 `/connections/datasources/edit/<uid>` 取 |
+| 3 | 資料源 | Elasticsearch 的資料源要把「Message field name」設成訊息欄位（例如 `message`），不然 Explore 的日誌只看得到文件編號；日誌（VictoriaLogs 或 Elasticsearch）、Trace（Jaeger 指到 VictoriaTraces 的 `/select/jaeger`，或 Tempo）、指標（Prometheus 型別指到 VictoriaMetrics）；uid 從網址 `/connections/datasources/edit/<uid>` 取 |
 | 4 | Contact Point | Webhook；URL `http://<release>.<namespace>.svc:8080/webhook`；Authorization `Bearer` + `webhook.token`；**不要**勾 Disable resolved message |
 | 5 | 通知路由 | Matcher `aiops_detect = true` → 上面的 Contact Point；`group_wait` 設短（0～10 秒）；要保留原本的通知就勾 Continue matching |
 | 6 | 儀表板 | 匯入 `dashboards/aiops-overview.json`（事故清單）與 `dashboards/aiops-incident-metrics.json`（指標曲線） |
@@ -449,6 +450,7 @@ python -m eval.run --only s02 --runs 1 --show-prompt               # 看實際�
 | 2026-11-28 | 時間窗之前最後一筆錯誤、同類樣本裡數字的範圍 | 56/60 → 56/60 | 33/35 → 34/35。第一版 57→55、34→32（不能合）：查到時間戳被當成數字、找不到也佔一段、範圍重複放兩處，修掉後是這一列的數字。掉過分的 h07 另外各問 10 次：9/10 → 6/10；連同這一輪是 12/15 對 11/15，分不出差別，但不能說沒有變差 |
 | 2026-11-28 | 輸出改成因果鏈＋別的解釋；計分改成「答案出現在鏈的某一步」 | 54/60 → 55/60（改前用新計分重算最寬是 55/60） | 34/35 → 35/35（改前用新計分重算是 34/35）。改後答案同時是鏈的第一步：開發用 40/45、留出 29/30 |
 | 2026-11-29 | 淘汰舊的回答格式、退避期間照上次的失敗種類寫、[未經分析] 照筆數排、拿掉 error_profile 的警告分支 | 59/60 → 60/60 | 35/35 → 35/35。Elasticsearch 留出 35/35 → 34/35：h07 少 1 次。改前改後送給模型的 h07 提示詞逐字相同（這次的改動不改證據與提示詞），h07 另外各問 10 次：5/10 → 8/10，合計 10/15 → 12/15，判斷是模型的浮動 |
+| 2026-11-29 | 建議綁在每一步上（提示詞拿掉 actions，每一步選填 action） | 60/60 → 60/60 | 34/35 → 34/35（兩邊少的都是 h07：鏈裡沒有 s3-archive-02） |
 
 s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb` 在鏈裡，因果鏈的版本是 0/5。只有 `instana-agent` 自己的日誌時分不出是感測器、網路還是資料庫的問題，
 模型把 `instana-agent` 寫進鏈、`MariaDb` 放在「另一種可能」是誠實的寫法；現在兩個任何一個在鏈裡都算（說明裡仍要提到 MariaDb），重跑 5/5。上表的數字都是改答案鍵之前的。
@@ -473,7 +475,7 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 | 因果鏈的完整流程 + 真的 LLM | Grafana 13.0.7、Tempo、VictoriaLogs | Webhook 進來到註記寫回：eap 經訊息佇列發事件、service-b 處理失敗，註記是「經過｜service-b：…（直接證據）」「另一種可能｜eap：…（推測）」。另外各問 3 次：熔斷、金鑰被拒兩題每次都把兩端寫進鏈裡；互相指名那題有一次因為模型把兩個系統寫成一個名稱而被退回；在提示詞加了「一步只寫一個系統」之後單獨再問 10 次，沒有一次被退回 |
 | LLM 不通的版面、出口的佔位與重送 | 假的 HTTP 端點 | 照設計 |
 | 證據層的最壞情境（2026-11-29） | Grafana 13.0.7 ＋ VictoriaLogs v1.17.0／Elasticsearch 8.19.23，不經 LLM | 20 個系統收斂成一張事故、10,010 筆日誌（一個服務 9,000 筆同一種錯誤、5 個低頻服務各 2 筆、1,000 筆長 stack trace／巢狀 JSON／UUID 與 IP）、1,000 條學到的關係：VictoriaLogs 8 個請求 286 毫秒、Elasticsearch 8 個請求 555 毫秒（含學到的關係、收證據、證據概況、組提示詞）；5 個低頻服務都留下；關係只給 20 條；提示詞約 1.7 萬字元（估計約 5 千 token）。2,003 個詞的次數比較查詢兩種資料庫都收（13～32 毫秒）。每一輪記下 1,000 條關係：SQLite 0.16～0.4 秒、PostgreSQL 16 0.6～1.3 秒。壓測與邊界在 `tests/test_stress_evidence_graph.py`。壓測找到的四個坑同一天修掉（指標資料源不通時第一個失敗就停：120 個請求 → 3 個；截 span 時先留入口與源頭的失敗點；關係先取 500 條候選再照延遲排；證據概況「其中 N 條有延遲」只數前面數的那幾條），修完重跑：271／545 毫秒，提示詞大小不變 |
-| 自動測試 | SQLite、PostgreSQL 16 | 457 個；Grafana、各資料庫的回應都是實際錄下來的（`tests/fixtures/grafana13/`） |
+| 自動測試 | SQLite、PostgreSQL 16 | 465 個；Grafana、各資料庫的回應都是實際錄下來的（`tests/fixtures/grafana13/`） |
 
 **沒測過的**：現場的資料與日誌；映像檔與實際部署到叢集；公司 Grafana 的權限與版本；叢集版或有認證的 Victoria、Elasticsearch、Tempo；
 內部 LLM；真的告警中心與 Conductor（兩個出口的格式都是自訂的）；查詢在大量資料上的耗時；現場 Tempo 有沒有開 service graph、日誌有沒有帶 trace id。
@@ -499,11 +501,11 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 | 檔案 | 行數 | 職責 |
 | --- | --- | --- |
 | `src/server.py` | 219 | 收 Webhook、debounce、單一工作執行緒、`/healthz` |
-| `src/main.py` | 337 | 一輪的流程 |
+| `src/main.py` | 363 | 一輪的流程 |
 | `src/config.py` | 464 | 讀 `config.yaml`（嚴格檢查；一般設定照 `FIELDS` 表） |
-| `src/grafana.py` | 217 | 解析 Webhook、對 Grafana 的 HTTP、資料源代理的通道（`DatasourceProxy`）、指標查詢、註記 |
-| `src/logs.py` | 287 | 日誌來源的介面 `LogStore` 與兩種實作，同一種形狀 |
-| `src/traces.py` | 164 | Trace 來源的介面 `TraceStore` 與兩種實作，統一成 Jaeger 的形狀 |
+| `src/grafana.py` | 236 | 解析 Webhook、對 Grafana 的 HTTP、資料源代理的通道（`DatasourceProxy`）、指標查詢、註記 |
+| `src/logs.py` | 301 | 日誌來源的介面 `LogStore` 與兩種實作，同一種形狀 |
+| `src/traces.py` | 180 | Trace 來源的介面 `TraceStore` 與兩種實作，統一成 Jaeger 的形狀 |
 | `src/graph.py` | 206 | service graph（含延遲邊列表）、日誌指名、子圖裁切 `prune`；只提供事實 |
 | `src/times.py` | 22 | 時間的解析與 UTC 格式（純函式） |
 | `src/promql.py` | 71 | 時間窗 `Window`、PromQL 組裝、捨入、倍數（純函式） |
@@ -513,9 +515,9 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 | `src/evidence/logprep.py` | 150 | 日誌的前處理（純函式） |
 | `src/evidence/traceprep.py` | 106 | 呼叫鏈的前處理（純函式） |
 | `src/evidence/grade.py` | 43 | 依據等級的判定（純函式） |
-| `src/rca.py` | 305 | 組提示詞、呼叫 LLM、檢查回答、下一步建議（不排版） |
-| `src/report.py` | 295 | 註記上每一行的寫法與整份註記的組裝、證據概況；結構化的分析結果 → 文字只在 `notes()` |
-| `src/outputs.py` | 161 | 事故 API、修復請求（佔位、不重送、重試） |
+| `src/rca.py` | 291 | 組提示詞、呼叫 LLM、檢查回答（含每一步的建議；不排版） |
+| `src/report.py` | 288 | 註記上每一行的寫法與整份註記的組裝、證據概況；結構化的分析結果 → 文字只在 `notes()` |
+| `src/outputs.py` | 160 | 事故 API、修復請求（佔位、不重送、重試） |
 | `src/db.py` | 291 | 建表與自動補欄位 |
 
 另外：`config.example.yaml`（設定的完整說明）、`deploy/helm/aiops-lite`、`deploy/fluent-bit/`（三個系統的範例）、`dashboards/`、

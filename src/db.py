@@ -27,7 +27,7 @@ inbox = sa.Table(
     sa.Column("alert", sa.Text, nullable=False),  # JSON：grouping.Alert 的欄位
 )
 
-ANALYSIS_FIELDS = ("chain", "next_steps", "failure_kind", "facts", "evidence_brief")   # Incident 上存進 analysis 欄位的那幾個
+ANALYSIS_FIELDS = ("chain", "failure_kind", "facts", "evidence_brief", "trace_id")   # Incident 上存進 analysis 欄位的那幾個
 
 incidents = sa.Table(
     "incidents", metadata,
@@ -50,8 +50,8 @@ incidents = sa.Table(
     sa.Column("candidates", sa.Text),      # 可以是 NULL（舊資料、沒有經過 LLM）
     sa.Column("evidence_note", sa.Text),   # 可以是 NULL（舊資料、還沒收集過證據）
     sa.Column("actions_note", sa.Text),    # 註記上「自動修復｜…」那一行；可以是 NULL（沒有修復流程）
-    sa.Column("suggestions", sa.Text),     # 註記上「下一步建議｜…」那一行（LLM 寫的）；可以是 NULL
-    sa.Column("analysis", sa.Text),        # JSON：分析的結構化結果（chain、next_steps、failure_kind、facts、evidence_brief）。
+    # suggestions 欄位（2026-11-29 以前「下一步建議｜…」那一行）：建議改成綁在每一步上（analysis 的 chain），舊的資料庫裡留著、不再讀寫
+    sa.Column("analysis", sa.Text),        # JSON：分析的結構化結果（chain、failure_kind、facts、evidence_brief、trace_id）。
     #                                        上面三欄是它排好版的文字；舊資料是 NULL
     sa.Column("updated_at", TS, nullable=False),
 )
@@ -172,7 +172,7 @@ class Database:
             summary=row["summary"], analyzed=bool(row["analyzed"]), annotation_id=row["annotation_id"],
             annotated=bool(row["annotated"]), llm_failures=row["llm_failures"], llm_next_try=_utc(row["llm_next_try"]),
             evidence_note=row["evidence_note"] or "", candidates=row["candidates"] or "", actions_note=row["actions_note"] or "",
-            suggestions=row["suggestions"] or "", **{k: v for k, v in json.loads(row["analysis"] or "{}").items() if k in ANALYSIS_FIELDS})
+            **{k: v for k, v in json.loads(row["analysis"] or "{}").items() if k in ANALYSIS_FIELDS})
 
     def _select(self, where: Any) -> list[Incident]:
         with self.engine.connect() as conn:
@@ -203,7 +203,7 @@ class Database:
                     "resolved_at": inc.resolved_at, "alert_count": inc.alert_count, "summary": inc.summary,
                     "analyzed": inc.analyzed, "annotation_id": inc.annotation_id, "annotated": inc.annotated,
                     "llm_failures": inc.llm_failures, "llm_next_try": inc.llm_next_try,
-                    "evidence_note": inc.evidence_note, "candidates": inc.candidates, "actions_note": inc.actions_note, "suggestions": inc.suggestions,
+                    "evidence_note": inc.evidence_note, "candidates": inc.candidates, "actions_note": inc.actions_note,
                     "analysis": json.dumps({k: getattr(inc, k) for k in ANALYSIS_FIELDS}, ensure_ascii=False),
                     "updated_at": now}
                 done = conn.execute(sa.update(incidents).where(incidents.c.uid == inc.uid).values(**values))

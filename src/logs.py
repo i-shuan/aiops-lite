@@ -74,10 +74,13 @@ class LogStore(Protocol):
     def count_phrases(self, items: list[tuple[str, list[str], tuple[str, ...]]], start: datetime, end: datetime,
                       before_start: datetime) -> list[tuple[int, int]]: ...
     def search_timeline(self, field: str, values: list[str], start: datetime, end: datetime, size: int) -> dict[str, dict[str, Any]]: ...
+    explore_type: str   # Grafana 上這種資料源的外掛型別（Explore 網址用）
+    def explore_query(self, services: list[str]) -> dict[str, Any]: ...
 
 
 class VictoriaLogs:
     name = "VictoriaLogs"
+    explore_type = "victoriametrics-logs-datasource"
     scope_hint = "檢查日誌有沒有在送進 VictoriaLogs（有設 logs.extra_filter 的話也檢查它）"   # 「一筆都沒有」時給人的下一步
 
     def __init__(self, grafana: Grafana, datasource_uid: str, fields: LogFields = LogFields(), extra_filter: str = "",
@@ -103,6 +106,10 @@ class VictoriaLogs:
                 raise GrafanaError(f"VictoriaLogs 回的每一行要是物件：{line[:200]}")
             rows.append(row)
         return rows
+
+    def explore_query(self, services: list[str]) -> dict[str, Any]:
+        """註記上「快速檢視｜Logs」的查詢：這些系統的全部日誌（不限等級），外掛 0.34.0 的查詢模型（Explore 的日誌用 instant）。"""
+        return {"expr": f"{self.extra_filter} {_in(self.fields.service, services)}".strip(), "queryType": "instant"}
 
     def _has_level(self, levels: tuple[str, ...]) -> str:
         """「這筆日誌是這些等級」。有等級欄位就比等級；沒有就在訊息文字裡找等級字樣（完整的詞、不分大小寫）。"""
@@ -195,12 +202,19 @@ def _flatten(doc: dict[str, Any], prefix: str = "") -> dict[str, Any]:
 
 class Elasticsearch:
     name = "Elasticsearch"
+    explore_type = "elasticsearch"
     scope_hint = "檢查 logs.index，以及日誌有沒有在送進 Elasticsearch"
 
     def __init__(self, grafana: Grafana, datasource_uid: str, fields: LogFields = LogFields(), index: str = "*",
                  channel: Channel | None = None):
         self.grafana, self.uid, self.fields, self.index = grafana, datasource_uid, fields, index
         self.channel = channel or DatasourceProxy(grafana, datasource_uid)
+
+    def explore_query(self, services: list[str]) -> dict[str, Any]:
+        """註記上「快速檢視｜Logs」的查詢：這些系統的全部日誌（Lucene 語法，Grafana Elasticsearch 資料源的日誌查詢）。"""
+        quoted = " OR ".join(json.dumps(s, ensure_ascii=False) for s in services)
+        return {"query": f"{self.fields.service}:({quoted})", "metrics": [{"type": "logs", "id": "1"}], "bucketAggs": [],
+                "timeField": self.fields.time}
 
     def _row(self, hit: dict[str, Any]) -> dict[str, Any]:
         """ES 的一筆文件（巢狀）→ 跟 VictoriaLogs 同一種形狀：攤平成一層，時間與訊息另外放在 _time、_msg。"""
