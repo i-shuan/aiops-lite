@@ -4,8 +4,15 @@
 把根因分析寫回 Grafana 註記，並送給下游的事故 API（告警中心／派工）、對貼了修復流程標籤的告警送修復請求（Conductor）。
 
 **平台不判斷什麼算異常。** 告警沒推進來就什麼都不做；程式只做查詢、歸類、計數、算術，判讀交給 LLM，程式再把關。
-開發規範與不可違背的界線見 `CLAUDE.md`。這一頁是全部的設計、設定、上線與驗證狀態；更早的分頁文件（輸入、設定參考、評估紀錄、
-上線清單、工廠端收值、Phase 2 設計）已經合進這一頁，原文在 Git 歷史。
+這一頁是全部的設計、設定、上線與驗證狀態；開發規範與不可違背的界線見 `CLAUDE.md`。
+
+| 你是 | 先看 |
+| --- | --- |
+| 各系統的開發團隊（要接進來） | 第 9 節（要送什麼、必要與選用、接入檢查清單）、第 7 節的「註記怎麼讀」 |
+| 值班人員 | 第 7 節的「註記怎麼讀」、第 8 節 |
+| 部署與維運 | 第 10、11 節 |
+| 想知道它怎麼想的 | 第 3～7 節 |
+| 改程式的人 | `CLAUDE.md`、第 12 節（評估）、第 15 節（檔案與擴充點） |
 
 ```
 Grafana 告警規則 ──Webhook──▶ aiops-lite ──Editor Token 經 Grafana 資料源代理──▶ 日誌／Trace／指標／service graph
@@ -41,14 +48,6 @@ Grafana 告警規則 ──Webhook──▶ aiops-lite ──Editor Token 經 Gr
 
 日誌與 Trace 各選各的。兩種來源給的整包證據一樣（同一批資料寫進兩邊比對過，`tests/test_backends.py`）。
 
-**擴充點（2026-11-29 整理，行為不變）**：
-- 來源的介面寫成正式定義：`logs.LogStore`、`traces.TraceStore`（`typing.Protocol`）；`evidence.collect_evidence` 只認這兩個介面。
-  service graph 的一條邊長什麼樣寫在 `src/graph.py` 開頭。
-- 請求怎麼送到資料來源交給「通道」：`grafana.Channel`，現在只有 `grafana.DatasourceProxy`（在路徑前面接
-  `/api/datasources/proxy/uid/<uid>`，經 Grafana 用那一把 Editor Token）。日誌、Trace、相依關係、指標的查詢都走它，來源類別只寫資料來源自己的路徑。
-- 要接新的來源（例如 Instana）：寫一個照介面的類別、把對方的格式轉成現有的形狀，樣本從真的元件錄。能經 Grafana 外掛代理就用
-  `DatasourceProxy`；要直連就另寫一個通道，但那等於多一把 Token，要先改 `CLAUDE.md` 的界線。**現在沒有任何 Instana 的程式。**
-
 ## 3. 一輪的流程
 
 1. **落地與等待**：Webhook 寫進 `inbox`，等 `debounce_seconds`（預設 60）讓上下游的告警到齊。等待期間重啟不掉告警。
@@ -70,8 +69,7 @@ Grafana 告警規則 ──Webhook──▶ aiops-lite ──Editor Token 經 Gr
 - **只是平常有呼叫路徑不併**：大家都連的元件不會把不相干的告警拉成一張。中間的系統沒有告警不會串過去。什麼都沒看到的各開一張。
 - 這條規則不准放寬。
 
-**整合的單位是 `service`**：告警的 `service` 標籤、日誌的服務欄位、Trace 的服務名稱三邊要完全一樣（分大小寫）。一個 aiops-lite 對一個
-Grafana、只跑 1 個副本。多個 cluster 或廠區共用一個 Grafana 時，兩種做法：把 cluster 寫進 `service` 的值（例如 `prod-a/mes-api`），
+**整合的單位是 `service`**：三邊的系統名稱要一字不差（第 9 節）。一個 aiops-lite 對一個 Grafana、只跑 1 個副本。多個 cluster 或廠區共用一個 Grafana 時，兩種做法：把 cluster 寫進 `service` 的值（例如 `prod-a/mes-api`），
 或每個 cluster 各部署一份、各自用自己的告警路由。兩個 cluster 有同名的 `service` 會被當成同一個系統。
 
 ## 5. 系統關係
@@ -106,8 +104,7 @@ Grafana、只跑 1 個副本。多個 cluster 或廠區共用一個 Grafana 時�
 
 事故時間窗是告警開始前 `logs.window_padding_minutes`（10）分鐘到現在；「事故前」是再往前 `logs.baseline_minutes`（30）分鐘。
 日誌的次數比較與 service graph 的基線用同一個定義（`src/promql.py` 的 `Window`）。**指標走勢不用這個定義**：它從事故開始前
-`metrics.lookback_minutes`（60）分鐘查到現在，基準是事故開始前那一段的中位數。另外提示詞裡「事故期間幾分鐘」（`count_windows.during_minutes`）
-是四捨五入，`window_minutes` 是無條件進位，兩者可能差 1（已知不一致，之後收斂）。任何一包撈不到都不擋分析，原因寫進補充說明。
+`metrics.lookback_minutes`（60）分鐘查到現在，基準是事故開始前那一段的中位數。任何一包撈不到都不擋分析，原因寫進補充說明。
 
 證據層只撈資料、歸類與計數、做算術，不設「算不算異常」的門檻。每一包都有上限（括號是預設值，後面是 `config.yaml` 的鍵），
 訊息文字一律截到 300 字（`llm.max_message_chars`）。包的編號就是提示詞裡的段落順序。
@@ -198,8 +195,7 @@ Grafana、只跑 1 個副本。多個 cluster 或廠區共用一個 Grafana 時�
 | 來源不通（重試 3 次還是逾時、連不上、回 502 這類） | 那個來源**第一個失敗就停**，剩下的不再查；`sources` 寫 `failed`，`notes` 寫原因。一個來源最多等約 92 秒 |
 | 單一查詢寫錯（例如指標查詢語法錯） | 只跳過那一條，其他照查 |
 
-沒有 Trace 時，呼叫鏈與請求的日誌沒有，其他幾包照收；主要靠 service graph 的延遲邊（只有 Tempo 有數字）、錯誤與警告、時間窗之前的錯誤。
-只出現在關係邊上的系統，依據等級一律是「推測」；別的系統的錯誤日誌原樣寫出它的名字，才是「直接證據」（第 7 節）。
+沒有 Trace 時靠什麼、會失去什麼，見第 9 節「沒有 Trace 時」。
 
 ## 7. LLM 分析與把關
 
@@ -212,15 +208,13 @@ Grafana、只跑 1 個副本。多個 cluster 或廠區共用一個 Grafana 時�
 
 | 規則 | 做法 |
 | --- | --- |
-| 依據等級由程式判定 | 鏈的每一步與每個別的解釋都有依據等級，是程式照證據算的（`evidence.evidence_grade`），同一份證據永遠得到同一個等級；講的是指向這個系統的證據有多直接，不是機率、也不保證推理對。模型自評的分數已經拿掉（2026-11-28）：同一份證據它會給 75、38、35。**註記上不印等級**（使用者決定，2026-11-29），別的解釋還是照等級排，事故 API 的每一項帶 `grade` |
+| 依據等級由程式判定 | 鏈的每一步與每個別的解釋都有依據等級，是程式照證據算的（`evidence.evidence_grade`），同一份證據永遠得到同一個等級；講的是指向這個系統的證據有多直接，不是機率、也不保證推理對。模型不給分數（自評的分數同一份證據會飄：實測給過 75、38、35）。**註記上不印等級**（使用者決定，2026-11-29），別的解釋照等級排，事故 API 的每一項帶 `grade` |
 | 直接證據 | 那個系統自己有事故前沒出現過的錯誤（`new=true`）；或呼叫鏈的失敗點停在它；或別的系統的錯誤日誌原樣指名它 |
 | 間接證據 | 名稱出現在日誌、警告、時間線、呼叫鏈、請求的日誌、指標裡，但不符合上面任何一條：只有警告、平常就有或數不出次數的錯誤、指標變化 |
 | 推測 | 只出現在告警與關係邊裡；或模型自己標成 `inference` 的（只會往下調，不會往上） |
 | 順序 | 鏈照模型說的因果順序，程式不重排；別的解釋照等級排（直接證據在前） |
 | 點名要有憑據 | 有告警、在關係邊或呼叫鏈裡，或名稱原樣（不分大小寫、至少 3 個字）出現在送給模型的證據文字裡。找不到的：鏈的第一步或結論提到它 → 整份不採用；排在後面的 → 只拿掉那一個 |
 | 機台、批號 | 證據裡找不到 → 整份不採用；某一步的建議裡出現找不到的識別碼 → 只清掉那一步的建議，那一步照留 |
-| 快速檢視 | 有設定的來源各一個 Grafana Explore 連結：日誌（這些系統的全部日誌）、指標（設定的查詢，系統名稱代進去，最多 5 條）、Trace（這次撈到的呼叫鏈有編號就直接開那一條，沒有就搜這些系統失敗的 Trace）。時間窗跟證據一樣，結案的到結案時間、還沒結案的到現在。**網址全部由程式組**，不經 LLM，也不打任何 API。實測在 Grafana 13.0.7 打得開、查詢有帶進去（VictoriaLogs、Elasticsearch、VictoriaTraces、Tempo、VictoriaMetrics） |
-| 建議（每一步的 `action`） | 接在那一條原因後面（2026-11-29 起；原本是底下另一行「下一步建議｜…」，值班人員要自己對哪一條建議對哪一個原因）。只是給值班人員看的文字：程式不照著做任何事，也不准拿它觸發或選擇修復流程 |
 | LLM 不通、格式不對、整份不採用 | 第 2 行寫 `[未經分析]` 加原因與什麼時候再試，底下直接列程式收集到的證據原文與筆數（最多 5 行；錯誤種類照事故期間的筆數由多到少，「新出現」只是標示、不影響順序），不加排名或判斷字眼。退避期間第 2 行照上次真正的失敗種類寫（連不上／回答沒有通過檢查）。指數退避（60 秒起、每次加倍、最多 1800 秒，成功歸零），狀態存資料庫，重啟不重置 |
 
 **註記怎麼讀**：
@@ -236,6 +230,14 @@ Grafana、只跑 1 個副本。多個 cluster 或廠區共用一個 Grafana 時�
 自動修復｜restart-mq-consumer（mq-broker：佔位，沒有送出）      ← 規則有貼修復標籤才有
 2026-11-27 19:51 ～ 進行中（台灣時間）｜調整優先權：<規則連結>
 ```
+
+- **「[LLM 推論]」** 代表是模型推的，不是定論。沒經過模型的是「[未經分析]」，底下直接列程式收集到的證據，不加任何推論。
+- **每一條原因**是「系統：發生了什麼 → 建議：…」，鏈照模型說的因果順序；建議只是給值班人員看的文字，程式不照著做任何事，
+  也不准拿它觸發或選擇修復流程。這一步沒有建議就沒有「→ 建議」。
+- **證據｜** 那一行寫出缺了什麼、為什麼缺；接入有問題時看這一行最快。
+- **快速檢視** 是有設定的來源各一個 Grafana Explore 連結：日誌（這些系統的全部日誌）、指標（設定的查詢，系統名稱代進去，最多 5 條）、
+  Trace（這次撈到的呼叫鏈有編號就直接開那一條，沒有就搜這些系統失敗的）。時間窗跟證據一樣，結案的到結案時間、還沒結案的到現在。
+  **網址全部由程式組**，不經 LLM，也不打任何 API。
 
 ## 8. 出口
 
@@ -400,7 +402,7 @@ metrics:
 | `timezone`、`log_level` | `Asia/Taipei`、`INFO` | `DEBUG` 會記下送給 LLM 的內容與原始回應 |
 
 刻意不開放設定的內部常數（都是版面或查詢量的上限，沒有判斷門檻，多數**未驗證泛化**）：因果鏈最多 4 步、別的解釋最多 2 個、依據等級的判定規則（三級，見第 7 節）、最後一筆錯誤往回找 24 小時且最多 5 個系統、一種錯誤最多列 5 個會變的數字、
-名稱比對至少 3 個字、關係最多 20 條、合併時最多取回 5 條失敗的 Trace、連結最多追 3 條、每一步的建議最多 120 字、
+名稱比對至少 3 個字、關係先取 500 條候選再挑 20 條、合併時最多取回 5 條失敗的 Trace、快速檢視的指標最多 5 條、連結最多追 3 條、每一步的建議最多 120 字、
 LLM 不通時最多列 5 行證據、延遲取第 95 百分位、查詢區間最長一天。各自在程式裡的位置與理由寫在旁邊的註解。
 
 ## 11. 部署與上線
@@ -411,7 +413,7 @@ LLM 不通時最多列 5 行證據、延遲取第 95 百分位、查詢區間最
 | --- | --- | --- |
 | 1 | 服務帳號 | Administration → Service accounts：角色 **Editor**，產生 Token |
 | 2 | 外掛 | **只有日誌放 VictoriaLogs 時**：裝 `victoriametrics-logs-datasource`（實測 0.34.0） |
-| 3 | 資料源 | Elasticsearch 的資料源要把「Message field name」設成訊息欄位（例如 `message`），不然 Explore 的日誌只看得到文件編號；日誌（VictoriaLogs 或 Elasticsearch）、Trace（Jaeger 指到 VictoriaTraces 的 `/select/jaeger`，或 Tempo）、指標（Prometheus 型別指到 VictoriaMetrics）；uid 從網址 `/connections/datasources/edit/<uid>` 取 |
+| 3 | 資料源 | 日誌（VictoriaLogs 或 Elasticsearch）、Trace（Jaeger 指到 VictoriaTraces 的 `/select/jaeger`，或 Tempo）、指標（Prometheus 型別指到 VictoriaMetrics）；uid 從網址 `/connections/datasources/edit/<uid>` 取。Elasticsearch 的資料源要把「Message field name」設成訊息欄位（例如 `message`），不然快速檢視打開的日誌只看得到文件編號 |
 | 4 | Contact Point | Webhook；URL `http://<release>.<namespace>.svc:8080/webhook`；Authorization `Bearer` + `webhook.token`；**不要**勾 Disable resolved message |
 | 5 | 通知路由 | Matcher `aiops_detect = true` → 上面的 Contact Point；`group_wait` 設短（0～10 秒）；要保留原本的通知就勾 Continue matching |
 | 6 | 儀表板 | 匯入 `dashboards/aiops-overview.json`（事故清單）與 `dashboards/aiops-incident-metrics.json`（指標曲線） |
@@ -458,12 +460,13 @@ helm upgrade --install aiops-lite deploy/helm/aiops-lite -f secrets.values.yaml
 - [ ] `GET /healthz` 回 `{"status": "ok"}`
 - [ ] 讓一條貼了標籤的規則觸發 → 約 1 分鐘後「AIOps 事件總覽」出現一張事故
 - [ ] 註記第 2 行是 `[LLM 推論]`，點名的機台、批號是真的
+- [ ] 快速檢視的連結打得開，查詢與時間窗有帶進去
 - [ ] 註記的「證據｜」那一行沒有「缺錯誤日誌」或「查詢失敗」；有的話括號裡寫了是哪一關沒過
 - [ ] 規則恢復 → 等 `close_after_seconds` 之後事故移到「已結案」
 
 ### 要先跟其他團隊講好的事
 
-統一的日誌欄位規範；`service` 的值三處一致；多 cluster 的做法；每個系統收哪些值、門檻多少（各系統決定，平台不管）；
+第 9 節的接入規格（統一的日誌欄位、`service` 的值三處一致）；多 cluster 的做法；每個系統收哪些值、門檻多少（各系統決定，平台不管）；
 日誌裡的機台、批號能不能送給 LLM（接了事故 API 也會送給下游）；哪些告警可以自動修復、由誰核准；試行範圍與成功標準。
 
 ## 12. 評估
@@ -526,33 +529,48 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 | 合併規則 | Tempo service graph、VictoriaTraces 相依關係 | 有失敗呼叫的兩個告警系統併成一張，只有呼叫路徑的各開各的 |
 | 延遲邊列表 | Tempo 2.9.0 → VictoriaMetrics v1.110.0 | rps、失敗率、p95、平均、倍數與基線都對；N+1 的請求量放大看得出來（資料庫的 rps 是上游的 5 倍） |
 | 只有警告的慢查詢事故 + 真的 LLM | 兩組堆疊 | 都指出 orders-db 沒用到索引 |
-| 隔兩跳的資料庫變慢 + 真的 LLM | Tempo + VictoriaLogs | 有呼叫鏈：排第一 mes-db（85）。只有延遲邊列表：模型排第一也是 mes-db，但它只在關係邊上，等級是推測（當時還是分數：被壓到 30，第二名 mes-api 60） |
+| 隔兩跳的資料庫變慢 + 真的 LLM | Tempo + VictoriaLogs | 有呼叫鏈時模型指出 mes-db；只有延遲邊列表時模型也指出 mes-db，但它只在關係邊上，等級是推測（2026-11-28 實測，當時還用分數） |
 | 錯誤在告警前就停了、去重留下偶然的數字 + 真的 LLM | VictoriaLogs、Elasticsearch | 兩種來源都找到「TC-4 讀取逾時，比時間窗早 22 分鐘」，LLM 把它列為推測並建議先查那支感測器（之前註記寫的是「一筆日誌都沒有，檢查日誌有沒有送進來」）；逾時錯誤附上 active sessions 的範圍 0～24，LLM 不再照著「0」下建議 |
-| 因果鏈的完整流程 + 真的 LLM | Grafana 13.0.7、Tempo、VictoriaLogs | Webhook 進來到註記寫回：eap 經訊息佇列發事件、service-b 處理失敗，註記是「經過｜service-b：…（直接證據）」「另一種可能｜eap：…（推測）」。另外各問 3 次：熔斷、金鑰被拒兩題每次都把兩端寫進鏈裡；互相指名那題有一次因為模型把兩個系統寫成一個名稱而被退回；在提示詞加了「一步只寫一個系統」之後單獨再問 10 次，沒有一次被退回 |
+| 因果鏈的完整流程 + 真的 LLM | Grafana 13.0.7、Tempo、VictoriaLogs | Webhook 進來到註記寫回：eap 經訊息佇列發事件、service-b 處理失敗，鏈上 service-b 是直接證據、eap 放在另一種可能。熔斷、金鑰被拒兩題各問 3 次，每次都把兩端寫進鏈裡；提示詞加了「一步只寫一個系統」之後再問 10 次，沒有一次被退回（2026-11-28） |
+| 每一步帶自己的建議 + 真的 LLM | Grafana 13.0.7、VictoriaLogs | 4 個案例（s01、s11、h02、h06），每一步都帶著針對它的建議（2026-11-29） |
+| 快速檢視的連結 | Grafana 13.0.7 | 用瀏覽器打開程式組的連結：VictoriaLogs、Elasticsearch 的查詢與時間窗帶進去並撈到日誌；VictoriaTraces、Tempo 直接開出那一條呼叫鏈；VictoriaMetrics 的查詢帶進去（2026-11-29） |
 | LLM 不通的版面、出口的佔位與重送 | 假的 HTTP 端點 | 照設計 |
-| 證據層的最壞情境（2026-11-29） | Grafana 13.0.7 ＋ VictoriaLogs v1.17.0／Elasticsearch 8.19.23，不經 LLM | 20 個系統收斂成一張事故、10,010 筆日誌（一個服務 9,000 筆同一種錯誤、5 個低頻服務各 2 筆、1,000 筆長 stack trace／巢狀 JSON／UUID 與 IP）、1,000 條學到的關係：VictoriaLogs 8 個請求 286 毫秒、Elasticsearch 8 個請求 555 毫秒（含學到的關係、收證據、證據概況、組提示詞）；5 個低頻服務都留下；關係只給 20 條；提示詞約 1.7 萬字元（估計約 5 千 token）。2,003 個詞的次數比較查詢兩種資料庫都收（13～32 毫秒）。每一輪記下 1,000 條關係：SQLite 0.16～0.4 秒、PostgreSQL 16 0.6～1.3 秒。壓測與邊界在 `tests/test_stress_evidence_graph.py`。壓測找到的四個坑同一天修掉（指標資料源不通時第一個失敗就停：120 個請求 → 3 個；截 span 時先留入口與源頭的失敗點；關係先取 500 條候選再照延遲排；證據概況「其中 N 條有延遲」只數前面數的那幾條），修完重跑：271／545 毫秒，提示詞大小不變 |
+| 證據層的最壞情境（2026-11-29） | Grafana 13.0.7 ＋ VictoriaLogs v1.17.0／Elasticsearch 8.19.23，不經 LLM | 20 個系統、10,010 筆日誌（一個服務 9,000 筆同一種錯誤、5 個低頻服務各 2 筆、1,000 筆長 stack trace／巢狀 JSON／UUID 與 IP）、1,000 條關係：8 個請求，271／545 毫秒；低頻服務都留下；關係給 20 條；提示詞約 1.7 萬字元（約 5 千 token）。2,003 個詞的次數比較查詢兩種資料庫都收 |
+| 壓測找到並修掉的坑（2026-11-29） | 同上 | 指標資料源不通時一張事故送 120 個請求（約 1 小時）→ 第一個失敗就停（3 個）；截 span 時丟掉源頭的失敗點 → 先留入口與源頭；延遲最高的邊進不了 20 條 → 先取 500 條候選；證據概況的計數矛盾。測試在 `tests/test_stress_evidence_graph.py` |
+| 每一輪記下 1,000 條關係 | SQLite、PostgreSQL 16 | 0.16～0.4 秒、0.6～1.3 秒 |
 | 自動測試 | SQLite、PostgreSQL 16 | 465 個；Grafana、各資料庫的回應都是實際錄下來的（`tests/fixtures/grafana13/`） |
 
 **沒測過的**：現場的資料與日誌；映像檔與實際部署到叢集；公司 Grafana 的權限與版本；叢集版或有認證的 Victoria、Elasticsearch、Tempo；
-內部 LLM；真的告警中心與 Conductor（兩個出口的格式都是自訂的）；查詢在大量資料上的耗時；現場 Tempo 有沒有開 service graph、日誌有沒有帶 trace id。
+內部 LLM；真的告警中心與 Conductor（兩個出口的格式都是自訂的）；查詢在大量資料上的耗時；現場 Tempo 有沒有開 service graph、日誌有沒有帶 trace id；Windows／.NET、Java 的 OTel 自動埋點；Alertmanager 直接打 Webhook 的格式；service graph 那 12 次指標查詢在大規模下的耗時（最壞情境的壓測是直接餵數字）。
 
 ## 14. 已知限制
 
+**資料與接入**
 - **送給 LLM 的日誌沒有遮罩**：敏感資訊要在產生端去識別化，或用公司內部的模型。
+- 只收 Grafana 自己判斷的告警：外部系統判斷完推出來的（Zabbix、Nagios、Alertmanager、Email）經不了 Grafana，要先變成 Grafana 查得到的資料再寫規則（第 9 節）。
 - 沒有 Trace、日誌也沒提到別人的系統，不會跟任何人併；剛上線、又沒有 service graph 時關係圖是空的；從日誌學只認得已經看過的系統名稱。
-- **VictoriaMetrics 會丟掉 exemplar**（v1.110.0 實測）：沒辦法從告警指標直接拿慢請求的 trace id。
-- **Tempo 2.9.0 對沒埋點的資料庫，server 端填的是呼叫端量的耗時**（兩端一模一樣），「server 端沒資料改用 client」在這個版本沒有觸發過，只有測試驗過。
-- **依據等級評的是證據，不是推理**：兩個系統的錯誤日誌互相指名時兩邊都是直接證據，誰先誰後程式分不出來；「舊的錯誤變頻繁」不是新錯誤，只算間接證據。判定規則是這個專案自己定的，只在人造案例上跑過。
-- 「時間窗之前最後一筆錯誤」只往回找 24 小時、只取一筆，而且只找時間窗內完全沒有錯誤的系統；數字的範圍只看獨立的數字（機台、批號、位址裡的不算）、只來自撈回來的樣本，每筆的數字個數不一樣就不給。
-- p95 是桶內插的：預設的桶從 0.1 秒起跳，基線 20 毫秒的呼叫會算成 95 毫秒左右；快的呼叫看平均。
-- VictoriaTraces 的 service graph 沒有延遲與失敗數，只能當線索、不能拿來合併；它回報的呼叫次數會重複計算，所以不用。
-- 錯誤與警告共用 `logs.max_hits`：警告很多時最新的那一批可能大半是警告，較早的錯誤靠「各系統最早的幾筆」補。
-- 時間線靠各系統的時間戳排序，沒有對時的話先後可能是錯的；指標走勢的基準是事故前的中位數，事故前就在爬升的序列倍數會偏小。
-- 一個系統連的關係超過 500 條時（`main.RELATION_CANDIDATES`，未驗證泛化），超過的照「最近看到」截掉，排不進延遲的排序；一條 Trace 的源頭失敗點比 `traces.max_spans` 還多時照開始時間取前面的。
-- 任何一個來源整個不通時，一張事故在那個來源上最多等約 92 秒（3 次 × `grafana.timeout_seconds` 30 秒＋退避）；四個來源同時不通約 6 分鐘，還在 `/healthz` 的 10 分鐘內。
+- 系統之間的關係只從 Trace、呼叫鏈、錯誤日誌指名學：IIS Access Log 這類只有來源 IP 的資料學不到。學關係只在有新告警的輪次；30 天沒再看到就清掉。
 - 只認同一個 Grafana 組織、一個副本；Tempo 收到 Trace 後要 8～40 秒才搜得到（用編號取則立刻取得到）。
 
-## 15. 檔案
+**元件的行為**
+- **VictoriaMetrics 會丟掉 exemplar**（v1.110.0 實測）：沒辦法從告警指標直接拿慢請求的 trace id。
+- **Tempo 2.9.0 對沒埋點的資料庫，server 端填的是呼叫端量的耗時**（兩端一模一樣），「server 端沒資料改用 client」在這個版本沒有觸發過，只有測試驗過。
+- p95 是桶內插的：預設的桶從 0.1 秒起跳，基線 20 毫秒的呼叫會算成 95 毫秒左右；快的呼叫看平均。
+- VictoriaTraces 的 service graph 沒有延遲與失敗數，只能當線索、不能拿來合併；它回報的呼叫次數會重複計算，所以不用。
+
+**分析**
+- **依據等級評的是證據，不是推理**：兩個系統的錯誤日誌互相指名時兩邊都是直接證據，誰先誰後程式分不出來；「舊的錯誤變頻繁」不是新錯誤，只算間接證據。判定規則是這個專案自己定的，只在人造案例上跑過。
+- **註記上不印依據等級**（使用者決定）：值班人員從註記上分不出哪一條有直接證據、哪一條是推測；等級在事故 API 與資料庫裡。
+- 「時間窗之前最後一筆錯誤」只往回找 24 小時、只取一筆，而且只找時間窗內完全沒有錯誤的系統；數字的範圍只看獨立的數字（機台、批號、位址裡的不算）、只來自撈回來的樣本，每筆的數字個數不一樣就不給。
+- 錯誤與警告共用 `logs.max_hits`：警告很多時最新的那一批可能大半是警告，較早的錯誤靠「各系統最早的幾筆」補。
+- 時間線靠各系統的時間戳排序，沒有對時的話先後可能是錯的；指標走勢的基準是事故前的中位數，事故前就在爬升的序列倍數會偏小。
+- 提示詞裡「事故期間幾分鐘」（`count_windows.during_minutes`）是四捨五入，`window_minutes` 是無條件進位，兩者可能差 1。
+
+**上限與耗時**
+- 一個系統連的關係超過 500 條時（`main.RELATION_CANDIDATES`，未驗證泛化），超過的照「最近看到」截掉，排不進延遲的排序；一條 Trace 的源頭失敗點比 `traces.max_spans` 還多時照開始時間取前面的。
+- 任何一個來源整個不通時，一張事故在那個來源上最多等約 92 秒（3 次 × `grafana.timeout_seconds` 30 秒＋退避）；四個來源同時不通約 6 分鐘，還在 `/healthz` 的 10 分鐘內。
+
+## 15. 檔案與擴充點
 
 | 檔案 | 行數 | 職責 |
 | --- | --- | --- |
@@ -580,6 +598,16 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 `eval/`（評估）、`tests/`（`tests/fixtures/grafana13/README.md` 寫每份錄下來的樣本怎麼錄的）、`demo/README.md`（Grafana 實際畫面）。
 
 測試：`python -m pytest tests -q`；`TEST_DATABASE_URL=postgresql+psycopg://… python -m pytest tests -q` 在 PostgreSQL 上跑同一批。
+幾個專門的測試：`tests/test_backends.py`（兩種來源給一樣的證據）、`tests/test_stress_evidence_graph.py`（證據層與 graph 的壓測）、`tests/test_explore_links.py`（快速檢視的網址）、`tests/test_eval_smoke.py`（eval 跟著 `src/` 動得了）。
+
+**擴充點**：
+- 來源的介面寫成正式定義：`logs.LogStore`、`traces.TraceStore`（`typing.Protocol`）；`evidence.collect_evidence` 只認這兩個介面。
+  service graph 的一條邊長什麼樣寫在 `src/graph.py` 開頭。
+- 請求怎麼送到資料來源交給「通道」：`grafana.Channel`，現在只有 `grafana.DatasourceProxy`（在路徑前面接
+  `/api/datasources/proxy/uid/<uid>`，經 Grafana 用那一把 Editor Token）。日誌、Trace、相依關係、指標的查詢都走它，來源類別只寫資料來源自己的路徑。
+- 要接新的來源（例如 Instana）：寫一個照介面的類別、把對方的格式轉成現有的形狀，樣本從真的元件錄。能經 Grafana 外掛代理就用
+  `DatasourceProxy`；要直連就另寫一個通道，但那等於多一把 Token，要先改 `CLAUDE.md` 的界線。**現在沒有任何 Instana 的程式。**
+
 
 ## 16. 下一步
 
