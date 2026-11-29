@@ -20,9 +20,9 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Protocol
 
-from src.grafana import Grafana, GrafanaError
+from src.grafana import Channel, DatasourceProxy, Grafana, GrafanaError
 
 WARN_LEVELS = ("WARN", "warn", "Warn", "WARNING", "warning", "Warning")  # logs.warn_levels 的預設值
 ERROR_LEVELS = ("ERROR", "error", "Error", "FATAL", "fatal", "CRITICAL", "critical")  # logs.error_levels 的預設值
@@ -59,18 +59,38 @@ def _rfc3339(t: datetime) -> str:
     return t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+class LogStore(Protocol):
+    """日誌來源要提供的東西（VictoriaLogs、Elasticsearch 都照這個做）。要支援另一種日誌資料庫：寫一個照這個介面的類別，回傳同一種形狀
+    （一層的字典，時間在 _time、訊息在 _msg），main.py 的 log_store 加一個選項，再加「同一批資料、兩種來源、整包證據一樣」的測試。"""
+    name: str           # 給人看的名稱（證據概況裡用）
+    scope_hint: str     # 「一筆日誌都沒有」時給人的下一步
+    fields: LogFields
+
+    def search_errors(self, services: list[str], start: datetime, end: datetime, size: int = 100, *,
+                      error_levels: tuple[str, ...] = ERROR_LEVELS) -> list[dict[str, Any]]: ...
+    def count_logs(self, services: list[str], start: datetime, end: datetime) -> dict[str, int]: ...
+    def error_profile(self, services: list[str], start: datetime, end: datetime, *, error_levels: tuple[str, ...] = ERROR_LEVELS,
+                      warn_levels: tuple[str, ...] = (), first_n: int = 3, warn_n: int = 50) -> dict[str, Any]: ...
+    def count_phrases(self, items: list[tuple[str, list[str], tuple[str, ...]]], start: datetime, end: datetime,
+                      before_start: datetime) -> list[tuple[int, int]]: ...
+    def search_timeline(self, field: str, values: list[str], start: datetime, end: datetime, size: int) -> dict[str, dict[str, Any]]: ...
+
+
 class VictoriaLogs:
     name = "VictoriaLogs"
     scope_hint = "檢查日誌有沒有在送進 VictoriaLogs（有設 logs.extra_filter 的話也檢查它）"   # 「一筆都沒有」時給人的下一步
 
-    def __init__(self, grafana: Grafana, datasource_uid: str, fields: LogFields = LogFields(), extra_filter: str = ""):
-        """extra_filter 是 config.yaml 的 logs.extra_filter：加在每條查詢最前面的 LogsQL 條件（例如只看某個命名空間）。"""
+    def __init__(self, grafana: Grafana, datasource_uid: str, fields: LogFields = LogFields(), extra_filter: str = "",
+                 channel: Channel | None = None):
+        """extra_filter 是 config.yaml 的 logs.extra_filter：加在每條查詢最前面的 LogsQL 條件（例如只看某個命名空間）。
+        channel 沒給 = 經 Grafana 的資料源代理（DatasourceProxy）。"""
         self.grafana, self.uid, self.fields, self.extra_filter = grafana, datasource_uid, fields, extra_filter
+        self.channel = channel or DatasourceProxy(grafana, datasource_uid)
 
     def _query(self, query: str, start: datetime, end: datetime) -> list[dict[str, Any]]:
         """送一條 LogsQL，回傳每一列（VictoriaLogs 一行回一個 JSON 物件）。"""
         data = {"query": f"{self.extra_filter} {query}".strip(), "start": _rfc3339(start), "end": _rfc3339(end)}
-        text = self.grafana.request("POST", f"/api/datasources/proxy/uid/{self.uid}/select/logsql/query", data=data, raw=True)
+        text = self.channel.request("POST", "/select/logsql/query", data=data, raw=True)
         rows = []
         for line in text.splitlines():
             if not line.strip():
@@ -180,8 +200,10 @@ class Elasticsearch:
     name = "Elasticsearch"
     scope_hint = "檢查 logs.index，以及日誌有沒有在送進 Elasticsearch"
 
-    def __init__(self, grafana: Grafana, datasource_uid: str, fields: LogFields = LogFields(), index: str = "*"):
+    def __init__(self, grafana: Grafana, datasource_uid: str, fields: LogFields = LogFields(), index: str = "*",
+                 channel: Channel | None = None):
         self.grafana, self.uid, self.fields, self.index = grafana, datasource_uid, fields, index
+        self.channel = channel or DatasourceProxy(grafana, datasource_uid)
 
     def _row(self, hit: dict[str, Any]) -> dict[str, Any]:
         """ES 的一筆文件（巢狀）→ 跟 VictoriaLogs 同一種形狀：攤平成一層，時間與訊息另外放在 _time、_msg。"""
@@ -191,7 +213,7 @@ class Elasticsearch:
     def _msearch(self, bodies: list[dict[str, Any]], what: str) -> list[dict[str, Any]]:
         """多個子查詢一次送出；任何一個子查詢失敗就整個丟 GrafanaError。"""
         header = json.dumps({"index": self.index, "ignore_unavailable": True})
-        raw = self.grafana.request("POST", f"/api/datasources/proxy/uid/{self.uid}/_msearch",
+        raw = self.channel.request("POST", "/_msearch",
                                    content="".join(f"{header}\n{json.dumps(body, ensure_ascii=False)}\n" for body in bodies).encode(),
                                    headers={"Content-Type": "application/x-ndjson"})
         responses = raw.get("responses") if isinstance(raw, dict) else None

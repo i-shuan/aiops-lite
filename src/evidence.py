@@ -24,7 +24,8 @@ from src.grafana import Grafana, GrafanaError
 from src import graph
 from src.graph import EDGE_FIELDS
 from src.grouping import Incident
-from src.logs import ERROR_LEVELS, MESSAGE_FIELD, TIME_FIELD, WARN_LEVELS, LogFields
+from src.logs import ERROR_LEVELS, MESSAGE_FIELD, TIME_FIELD, WARN_LEVELS, LogFields, LogStore
+from src.traces import TraceStore
 
 log = logging.getLogger("aiops_lite.rca")   # 沿用原本的 logger 名稱：現場的 log 篩選條件不用改
 
@@ -110,8 +111,8 @@ def relation(edge: Any) -> dict[str, Any]:
     return out
 
 
-def collect_evidence(incident: Incident, edges: list[Any], grafana: Grafana, *, logs: Any = None,
-                     traces: Any = None, id_fields: list[str], now: datetime, limits: EvidenceLimits = EvidenceLimits(),
+def collect_evidence(incident: Incident, edges: list[Any], grafana: Grafana, *, logs: LogStore | None = None,
+                     traces: TraceStore | None = None, id_fields: list[str], now: datetime, limits: EvidenceLimits = EvidenceLimits(),
                      metrics: MetricOptions = MetricOptions()) -> dict[str, Any]:
     """組證據：告警、關係邊、錯誤日誌與識別碼統計、關聯時間線、呼叫鏈、指標走勢。全部經 Grafana 的資料源代理。
     logs 是 src/logs.py 的 VictoriaLogs 或 Elasticsearch，traces 是 src/traces.py 的 VictoriaTraces 或 Tempo；None = 沒接。

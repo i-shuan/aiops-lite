@@ -54,9 +54,9 @@ server（HTTP 服務與排程；流程只呼叫 main 的那一輪，另外直接
 | `src/server.py` | 收 Webhook（Bearer 驗證、先落地再回 200）、debounce、單一工作執行緒、`/healthz` |
 | `src/main.py` | 「一輪」的流程 |
 | `src/config.py` | 讀 `config.yaml`（嚴格檢查）：`Settings` 與 `from_dict` |
-| `src/grafana.py` | 解析 Webhook、對 Grafana 的 HTTP（重試、錯誤訊息）、指標查詢、註記 |
-| `src/logs.py` | 日誌的兩種來源（VictoriaLogs、Elasticsearch）：同一組方法，回同一種形狀 |
-| `src/traces.py` | Trace 的兩種來源（VictoriaTraces、Tempo）：同一組方法，回同一種形狀（Jaeger 的） |
+| `src/grafana.py` | 解析 Webhook、對 Grafana 的 HTTP（重試、錯誤訊息）、資料源代理的通道（`Channel`／`DatasourceProxy`：代理路徑的前綴只寫在這裡）、指標查詢、註記 |
+| `src/logs.py` | 日誌來源的介面（`LogStore`）與兩種實作（VictoriaLogs、Elasticsearch）：同一組方法，回同一種形狀 |
+| `src/traces.py` | Trace 來源的介面（`TraceStore`）與兩種實作（VictoriaTraces、Tempo）：同一組方法，回同一種形狀（Jaeger 的） |
 | `src/graph.py` | 系統之間的關係。查詢與算術：讀 Tempo 的 service graph（含延遲邊列表：事故期間與事故前的請求量、失敗率、p95、平均）、從日誌找提到的系統（只提供事實，要不要合併由 `grouping.failing_links` 決定）；子圖裁切：`prune`（兩跳、排序、上限，純函式）。格式化給 LLM 在 `evidence.relation` |
 | `src/promql.py` | 時間窗（事故期間與事故前的基線，全部共用同一個定義）、PromQL 組裝、捨入與倍數（純函式，不連線） |
 | `src/grouping.py` | 收斂（純函式）：同實體合併、有連結的併成一張、併入進行中事故、結案；**哪些連結可以拿來合併的規則也在這裡**（`failing_links`） |
@@ -80,7 +80,8 @@ server（HTTP 服務與排程；流程只呼叫 main 的那一輪，另外直接
  * **要加新的設定項？** `src/config.py` 的 `Settings` 與 `from_dict`（要有範圍檢查），同步更新 `config.example.yaml`、`README.md` 第 10 節、Helm `values.yaml`。
  * **要算時間窗或組 PromQL？** 用 `src/promql.py`（`Window`、`increase`／`quantile`／`mean`、`round4`、`ratio`），不要在各模組各寫一份。
  * **要加新的證據來源？** 對 Grafana 的呼叫寫在 `src/grafana.py`，收集與整理寫在 `src/evidence.py`；撈不到要寫進 `evidence["notes"]`，不准讓整輪失敗。
- * **要支援另一種日誌或 Trace 的資料庫？** 在 `src/logs.py`／`src/traces.py` 加一個類別，方法與回傳的形狀跟現有的一樣，`main.py` 的 `log_store`／`trace_store` 加一個選項。
+ * **要支援另一種日誌或 Trace 的資料庫？** 在 `src/logs.py`／`src/traces.py` 加一個照 `LogStore`／`TraceStore` 的類別，回傳的形狀跟現有的一樣，`main.py` 的 `log_store`／`trace_store` 加一個選項。
+   請求一律經通道（`self.channel.request(...)`，預設 `DatasourceProxy`），來源類別裡不准自己拼 `/api/datasources/proxy/...`。要直連資料來源的通道等於多一把 Token，要使用者先改第 1 節的界線。
    `evidence.py`、`rca.py` 不准出現任何一種資料庫的名字或查詢語法。要有「同一批資料、兩種來源、整包證據一樣」的測試（`tests/test_backends.py`），樣本要從真的元件錄。
  * **要改送給下游的內容？** `src/outputs.py` 的 `incident_payload`／`remediation_payloads`；改了要換 `schema` 的版本號。跟真的下游對過之前，照實寫「格式自訂、未對接」。
  * **要加資料庫欄位？** `src/db.py`（啟動時會自動補欄位，不用另外寫遷移）。

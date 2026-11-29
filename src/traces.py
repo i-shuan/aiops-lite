@@ -21,20 +21,31 @@ import base64
 import json
 import re
 from datetime import datetime
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import quote
 
-from src.grafana import Grafana, GrafanaError
+from src.grafana import Channel, DatasourceProxy, Grafana, GrafanaError
+
+
+class TraceStore(Protocol):
+    """Trace 來源要提供的東西（VictoriaTraces、Tempo 都照這個做）。要支援另一種（例如之後的 Instana）：寫一個照這個介面的類別，
+    把對方的格式轉成 Jaeger 的形狀（像 Tempo 的 _from_otlp），main.py 的 trace_store 加一個選項，樣本要從真的元件錄。"""
+    name: str
+
+    def search_error_traces(self, services: list[str], start: datetime, end: datetime, limit: int) -> list[dict[str, Any]]: ...
+    def get_trace(self, trace_id: str) -> dict[str, Any] | None: ...
 
 
 class VictoriaTraces:
     name = "VictoriaTraces"
 
-    def __init__(self, grafana: Grafana, datasource_uid: str):
+    def __init__(self, grafana: Grafana, datasource_uid: str, channel: Channel | None = None):
+        """channel 沒給 = 經 Grafana 的資料源代理（DatasourceProxy）。"""
         self.grafana, self.uid = grafana, datasource_uid
+        self.channel = channel or DatasourceProxy(grafana, datasource_uid)
 
     def _get(self, path: str, **kw: Any) -> tuple[int, list[dict[str, Any]]]:
-        status, raw = self.grafana.request("GET", f"/api/datasources/proxy/uid/{self.uid}{path}", accept=(404,), with_status=True, **kw)
+        status, raw = self.channel.request("GET", path, accept=(404,), with_status=True, **kw)
         data = raw.get("data") if isinstance(raw, dict) else None
         if status != 404 and not isinstance(data, list):
             raise GrafanaError(f"Trace 查詢的回應沒有 data：{str(raw)[:200]}")
@@ -125,14 +136,16 @@ def _from_otlp(raw: dict[str, Any], trace_id: str) -> dict[str, Any]:
 class Tempo:
     name = "Tempo"
 
-    def __init__(self, grafana: Grafana, datasource_uid: str):
+    def __init__(self, grafana: Grafana, datasource_uid: str, channel: Channel | None = None):
+        """channel 沒給 = 經 Grafana 的資料源代理（DatasourceProxy）。"""
         self.grafana, self.uid = grafana, datasource_uid
+        self.channel = channel or DatasourceProxy(grafana, datasource_uid)
 
     def search_error_traces(self, services: list[str], start: datetime, end: datetime, limit: int) -> list[dict[str, Any]]:
         """TraceQL 搜尋，一次問完所有服務。回來的只有摘要（編號與開始時間），整條 Trace 要另外用 get_trace 取。
         注意：Tempo 收到 Trace 之後要過一陣子才搜尋得到（實測 2.9.0 要 8～40 秒以上）；用編號直接取則立刻取得到。"""
         names = "|".join(_traceql_regex(s) for s in services)
-        raw = self.grafana.request("GET", f"/api/datasources/proxy/uid/{self.uid}/api/search", params={
+        raw = self.channel.request("GET", "/api/search", params={
             "q": '{ resource.service.name =~ "' + names + '" && status = error }',
             "start": int(start.timestamp()), "end": int(end.timestamp()) + 1, "limit": limit})
         traces = raw.get("traces") if isinstance(raw, dict) else None
@@ -143,7 +156,7 @@ class Tempo:
 
     def get_trace(self, trace_id: str) -> dict[str, Any] | None:
         """Tempo 已經沒有這條（過了保留期限、被取樣掉）回 None。Tempo 的 404 沒有內容。"""
-        status, raw = self.grafana.request("GET", f"/api/datasources/proxy/uid/{self.uid}/api/traces/{quote(trace_id, safe='')}",
+        status, raw = self.channel.request("GET", f"/api/traces/{quote(trace_id, safe='')}",
                                            accept=(404,), with_status=True, empty_ok=True)
         if status == 404 or not isinstance(raw, dict):
             return None

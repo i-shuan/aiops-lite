@@ -16,7 +16,7 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Protocol
 
 import httpx
 
@@ -91,6 +91,24 @@ def parse_webhook(payload: Any, names: LabelNames = LabelNames()) -> tuple[list[
     return alerts, problems
 
 
+class Channel(Protocol):
+    """查一個資料來源的通道：日誌、Trace、service graph 的來源類別都只靠它的 request() 發請求，路徑是那個資料來源自己的 API 路徑
+    （例如 /select/logsql/query、/api/traces/<id>）。現在只有一種：DatasourceProxy（經 Grafana 的資料源代理，用那一把 Editor Token）。
+    要直連某個資料來源（例如之後接 Instana 而 Grafana 外掛不支援代理轉送）時，只要另寫一個有同樣 request() 的類別傳給來源類別，
+    格式轉換與分析的程式都不用改；那等於多一把 Token，要先改 CLAUDE.md 的界線（使用者決定）。"""
+    def request(self, method: str, path: str, **kw: Any) -> Any: ...
+
+
+class DatasourceProxy:
+    """經 Grafana 資料源代理的通道：路徑前面接 /api/datasources/proxy/uid/<uid>，其餘參數原樣交給 Grafana.request（重試、錯誤訊息）。"""
+
+    def __init__(self, grafana: "Grafana", datasource_uid: str):
+        self.grafana, self.uid = grafana, datasource_uid
+
+    def request(self, method: str, path: str, **kw: Any) -> Any:
+        return self.grafana.request(method, f"/api/datasources/proxy/uid/{self.uid}{path}", **kw)
+
+
 class Grafana:
     def __init__(self, url: str, token: str, transport: httpx.BaseTransport | None = None, timeout: float = 30.0,
                  retries: int = 2, retry_backoff_seconds: float = 0.5):
@@ -137,7 +155,7 @@ class Grafana:
                     ) -> list[dict[str, Any]]:
         """區間查詢（Prometheus HTTP API 的 /api/v1/query_range）。回傳每條序列 {"labels": {...}, "points": [(時間, 數值)]}；
         NaN 與無限大的點丟掉（除以零的查詢會回這種值，算不了統計）。查詢語法錯、資料源不對丟 GrafanaError。"""
-        raw = self.request("GET", f"/api/datasources/proxy/uid/{datasource_uid}/api/v1/query_range", params={
+        raw = DatasourceProxy(self, datasource_uid).request("GET", "/api/v1/query_range", params={
             "query": expr, "start": int(start.timestamp()), "end": int(end.timestamp()), "step": step_seconds})
         data = raw.get("data") if isinstance(raw, dict) else None
         if not isinstance(data, dict) or raw.get("status") != "success" or not isinstance(data.get("result"), list):
@@ -157,7 +175,7 @@ class Grafana:
     def query_instant(self, datasource_uid: str, expr: str, at: datetime) -> list[dict[str, Any]]:
         """單一時間點的查詢（Prometheus HTTP API 的 /api/v1/query）。回傳每條序列 {"labels": {...}, "value": 數值}；
         NaN 與無限大的丟掉。查詢語法錯、資料源不對丟 GrafanaError。"""
-        raw = self.request("GET", f"/api/datasources/proxy/uid/{datasource_uid}/api/v1/query", params={
+        raw = DatasourceProxy(self, datasource_uid).request("GET", "/api/v1/query", params={
             "query": expr, "time": int(at.timestamp())})
         data = raw.get("data") if isinstance(raw, dict) else None
         if not isinstance(data, dict) or raw.get("status") != "success" or not isinstance(data.get("result"), list):

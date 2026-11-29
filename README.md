@@ -41,6 +41,14 @@ Grafana 告警規則 ──Webhook──▶ aiops-lite ──Editor Token 經 Gr
 
 日誌與 Trace 各選各的。兩種來源給的整包證據一樣（同一批資料寫進兩邊比對過，`tests/test_backends.py`）。
 
+**擴充點（2026-11-29 整理，行為不變）**：
+- 來源的介面寫成正式定義：`logs.LogStore`、`traces.TraceStore`（`typing.Protocol`）；`evidence.collect_evidence` 只認這兩個介面。
+  service graph 的一條邊長什麼樣寫在 `src/graph.py` 開頭。
+- 請求怎麼送到資料來源交給「通道」：`grafana.Channel`，現在只有 `grafana.DatasourceProxy`（在路徑前面接
+  `/api/datasources/proxy/uid/<uid>`，經 Grafana 用那一把 Editor Token）。日誌、Trace、相依關係、指標的查詢都走它，來源類別只寫資料來源自己的路徑。
+- 要接新的來源（例如 Instana）：寫一個照介面的類別、把對方的格式轉成現有的形狀，樣本從真的元件錄。能經 Grafana 外掛代理就用
+  `DatasourceProxy`；要直連就另寫一個通道，但那等於多一把 Token，要先改 `CLAUDE.md` 的界線。**現在沒有任何 Instana 的程式。**
+
 ## 3. 一輪的流程
 
 1. **落地與等待**：Webhook 寫進 `inbox`，等 `debounce_seconds`（預設 60）讓上下游的告警到齊。等待期間重啟不掉告警。
@@ -378,10 +386,10 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 | `src/server.py` | 218 | 收 Webhook、debounce、單一工作執行緒、`/healthz` |
 | `src/main.py` | 307 | 一輪的流程 |
 | `src/config.py` | 394 | 讀 `config.yaml`（嚴格檢查） |
-| `src/grafana.py` | 195 | 解析 Webhook、對 Grafana 的 HTTP、指標查詢、註記 |
-| `src/logs.py` | 272 | 兩種日誌來源，同一組方法、同一種形狀 |
-| `src/traces.py` | 151 | 兩種 Trace 來源，統一成 Jaeger 的形狀 |
-| `src/graph.py` | 199 | service graph（含延遲邊列表）、日誌指名、子圖裁切 `prune`；只提供事實 |
+| `src/grafana.py` | 213 | 解析 Webhook、對 Grafana 的 HTTP、資料源代理的通道（`DatasourceProxy`）、指標查詢、註記 |
+| `src/logs.py` | 294 | 日誌來源的介面 `LogStore` 與兩種實作，同一種形狀 |
+| `src/traces.py` | 164 | Trace 來源的介面 `TraceStore` 與兩種實作，統一成 Jaeger 的形狀 |
+| `src/graph.py` | 205 | service graph（含延遲邊列表）、日誌指名、子圖裁切 `prune`；只提供事實 |
 | `src/promql.py` | 71 | 時間窗 `Window`、PromQL 組裝、捨入、倍數（純函式） |
 | `src/grouping.py` | 181 | 收斂、結案、哪些連結可以合併（`failing_links`）（純函式） |
 | `src/evidence.py` | 779 | 收集證據、證據概況、依據等級的判定 |
