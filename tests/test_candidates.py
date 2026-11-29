@@ -133,7 +133,7 @@ def test_invented_names_in_candidates_reject_the_whole_answer(fake, bad, message
 def test_answers_without_candidates_still_work(fake):
     old = json.dumps({"summary": "mq-broker 可能是源頭", "systems": ["mq-broker"], "ids": []}, ensure_ascii=False)
     assert rca.read_answer(old, evidence(fake)) == ("mq-broker 可能是源頭", [])
-    assert rca.check_answer(old, evidence(fake)) == "mq-broker 可能是源頭"
+    assert rca.read_answer(old, evidence(fake))[0] == "mq-broker 可能是源頭"
 
 
 def test_annotation_lists_causes_under_the_analysis_line_and_escapes_them():

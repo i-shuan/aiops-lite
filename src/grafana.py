@@ -2,7 +2,7 @@
 
   parse_webhook       解析 Grafana 告警 webhook（Contact Point 推進來的）：哪條規則、哪個系統、嚴重度、firing／resolved
   Grafana.request     所有 HTTP 呼叫共用（重試、錯誤訊息）。日誌與 Trace 的查詢在 src/logs.py、src/traces.py，都經這裡走資料源代理
-  Grafana.query_range 指標：GET /api/datasources/proxy/uid/<uid>/api/v1/query_range（Prometheus 相容：VictoriaMetrics、Prometheus、Mimir）
+  Grafana.query_range 指標：GET /api/datasources/proxy/uid/<uid>/api/v1/query_range（VictoriaMetrics 的 Prometheus 相容 API）
   Grafana.query_instant  同一種資料源的單點查詢（/api/v1/query），讀 Tempo service graph 的指標用
   Grafana.upsert_annotation  POST／PATCH /api/annotations，每個事故一筆註記
 
@@ -149,7 +149,7 @@ class Grafana:
             return (r.status_code, data) if with_status else data
         raise GrafanaError(f"{method} {path} 重試後仍失敗：{last}")
 
-    # ── 指標（經 Grafana 的 Prometheus 相容資料源代理：Prometheus、VictoriaMetrics、Mimir…）──
+    # ── 指標（經 Grafana 的資料源代理查 VictoriaMetrics；資料源在 Grafana 上是 Prometheus 型別）──
 
     def query_range(self, datasource_uid: str, expr: str, start: datetime, end: datetime, step_seconds: int
                     ) -> list[dict[str, Any]]:

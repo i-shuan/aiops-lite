@@ -5,7 +5,6 @@
 然後**用 Editor 服務帳號的 Token 經 Grafana 的資料源代理**查 Tempo，回應原樣寫檔。
 """
 import json
-import os
 import pathlib
 import sys
 import time

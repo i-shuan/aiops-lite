@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import timedelta
 
 import httpx
 import pytest
@@ -13,7 +12,7 @@ import sqlalchemy as sa
 from src import db as dbmod
 from src import outputs
 from src.grafana import LabelNames, parse_webhook
-from src.main import ConfigError, Settings
+from src.config import ConfigError, Settings
 from src.outputs import OutputOptions
 from tests.conftest import webhook
 from tests.test_main import T0, rows, world  # noqa: F401（fixture）

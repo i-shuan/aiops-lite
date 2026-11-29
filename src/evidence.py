@@ -152,10 +152,6 @@ def collect_evidence(incident: Incident, edges: list[Any], grafana: Grafana, *, 
     return evidence
 
 
-promql_string = promql.string   # 舊名稱（rca 照這個名字再匯出）
-_round = promql.round4
-
-
 def summarize_series(points: list[tuple[datetime, float]], incident_start: datetime, max_points: int) -> dict[str, Any] | None:
     """一條序列壓成：事故前的基準（中位數）、事故期間的最小／最大／最後一個值、相對基準的倍數、平均抽樣的幾個點。
     只做算術，不判斷「算不算異常」：那是 Grafana 規則的事，這裡沒有任何門檻。事故前沒有資料時 baseline 是 None。"""
@@ -164,20 +160,20 @@ def summarize_series(points: list[tuple[datetime, float]], incident_start: datet
     before = [v for t, v in points if t < incident_start]
     during = [(t, v) for t, v in points if t >= incident_start]
     baseline = statistics.median(before) if before else None
-    out: dict[str, Any] = {"baseline": None if baseline is None else _round(baseline)}
+    out: dict[str, Any] = {"baseline": None if baseline is None else promql.round4(baseline)}
     if during:
         values = [v for _t, v in during]
         peak_at = max(during, key=lambda tv: tv[1])[0]
-        out["during"] = {"min": _round(min(values)), "max": _round(max(values)), "last": _round(values[-1]),
+        out["during"] = {"min": promql.round4(min(values)), "max": promql.round4(max(values)), "last": promql.round4(values[-1]),
                          "max_at": peak_at.strftime("%H:%M:%SZ")}
         if baseline:   # 基準是 0 或沒有基準就不算倍數（除以零沒有意義）
-            out["last_vs_baseline"] = _round(values[-1] / baseline)
-            out["max_vs_baseline"] = _round(max(values) / baseline)
+            out["last_vs_baseline"] = promql.round4(values[-1] / baseline)
+            out["max_vs_baseline"] = promql.round4(max(values) / baseline)
     step = max(1, -(-len(points) // max_points))   # 無條件進位的整數除法
     picked = points[::step]
     if picked[-1] != points[-1]:
         picked.append(points[-1])   # 最後一個點一定留：它是「現在」
-    out["points"] = [{"t": t.strftime("%H:%M:%S"), "v": _round(v)} for t, v in picked]
+    out["points"] = [{"t": t.strftime("%H:%M:%S"), "v": promql.round4(v)} for t, v in picked]
     return out
 
 
@@ -191,7 +187,7 @@ def _collect_metrics(evidence: dict[str, Any], incident: Incident, grafana: Graf
         for service in incident.services:
             if query.services and service not in query.services:
                 continue
-            expr = query.expr.replace(SERVICE_PLACEHOLDER, promql_string(service))
+            expr = query.expr.replace(SERVICE_PLACEHOLDER, promql.string(service))
             try:
                 series = grafana.query_range(options.datasource_uid, expr, start, end, options.step_seconds)
             except GrafanaError as e:

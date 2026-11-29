@@ -17,7 +17,7 @@ from src.grafana import Grafana
 from src.logs import LogFields
 from src.grouping import Alert, converge
 from tests.conftest import collect_evidence, SHIFT, recorded_rows, recorded_trace, shifted, shifted_trace, victoria
-from tests.test_main import LLM_ANSWER, rows, world  # noqa: F401（fixture）
+from tests.test_main import rows, world  # noqa: F401（fixture）
 
 T0 = datetime(2026, 11, 21, 2, 41, 10, tzinfo=timezone.utc)
 NOW = T0 + timedelta(seconds=64)
@@ -202,11 +202,11 @@ def test_without_llm_the_evidence_line_is_still_written(world):  # noqa: F811
 def test_source_field_is_optional_but_must_be_a_system_in_the_evidence(fake):
     ev = collect(fake)
     good = {"summary": "mq-broker 最可能是源頭", "source": "mq-broker", "systems": ["mq-broker"], "ids": []}
-    assert rca.check_answer(json.dumps(good), ev).startswith("mq-broker")
-    assert rca.check_answer(json.dumps({**good, "source": ""}), ev)                      # 還無法判定
-    assert rca.check_answer(json.dumps({k: v for k, v in good.items() if k != "source"}), ev)   # 自訂提示詞沒要求這一欄
+    assert rca.read_answer(json.dumps(good), ev)[0].startswith("mq-broker")
+    assert rca.read_answer(json.dumps({**good, "source": ""}), ev)[0]                      # 還無法判定
+    assert rca.read_answer(json.dumps({k: v for k, v in good.items() if k != "source"}), ev)[0]   # 自訂提示詞沒要求這一欄
     with pytest.raises(ValueError, match="erp-core"):
-        rca.check_answer(json.dumps({**good, "source": "erp-core"}), ev)
+        rca.read_answer(json.dumps({**good, "source": "erp-core"}), ev)[0]
 
 
 def test_the_annotation_gets_one_brief_line_while_the_llm_gets_the_full_explanation(fake):

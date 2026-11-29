@@ -1,8 +1,8 @@
-"""設定，以及「一輪」的流程。常駐服務（src/server.py）在 debounce 時間到的時候呼叫 process()；
+"""「一輪」的流程（設定在 src/config.py）。常駐服務（src/server.py）在 debounce 時間到的時候呼叫 process()；
 也可以手動 `python -m src.main` 立刻處理一輪（不等 debounce，除錯用）。
 
   1. 取出這個 debounce 視窗內收到的告警（Webhook 收到時已經先存進資料庫）
-  2. 收斂     同實體、關係邊、併入進行中事故；成員全部 resolved 並持續一段時間才結案
+  2. 收斂     同實體、有失敗呼叫或日誌指名的跨系統、併入進行中事故；成員全部 resolved 並持續一段時間才結案
   3. RCA      收集證據交給 LLM（失敗退回原始摘要）；同時產生註記上「證據」的幾行
   4. 寫回     先寫自己的資料庫，再寫 Grafana 註記（每個事故一筆：標題、摘要、證據的幾行、時間）
 
@@ -30,7 +30,7 @@ from src import outputs as outlets
 from src import traces as tracestores
 from src.grafana import Grafana, GrafanaError
 
-from src.config import ConfigError, Settings  # noqa: F401（server.py 與測試從這裡拿）
+from src.config import ConfigError, Settings
 
 log = logging.getLogger("aiops_lite")
 
@@ -82,7 +82,7 @@ def observe(settings: Settings, grafana: Grafana, db: Database, firing: list[gro
             open_incidents: list[grouping.Incident], now: datetime) -> tuple[list[tuple[str, str]], list[dict[str, Any]]]:
     """這一輪開始時看一次系統之間的關係。回傳 (可以拿來合併事故的連結, 這段時間 service graph 上的呼叫)。
 
-    合併的條件（src/graph.py 的 failing_links）：兩個系統都在告警，而且這段時間它們之間有失敗的呼叫、或一方的錯誤日誌指名另一方。
+    合併的條件（src/grouping.py 的 failing_links）：兩個系統都在告警，而且這段時間它們之間有失敗的呼叫、或一方的錯誤日誌指名另一方。
     只在有新告警的輪次才看。先看 service graph（有設的話，兩次查詢）；它已經把在告警的系統連成一塊，就不再查 Trace 與日誌；
     還有連不起來的，才去查失敗的 Trace 與錯誤日誌。查不動就當成沒有連結（各開各的），不擋這一輪。
     看到的關係順手記進資料庫（observed_calls），之後的事故可以拿來當線索。狀態都在資料庫，不留在記憶體。"""

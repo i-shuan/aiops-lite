@@ -105,7 +105,9 @@ Grafana、只跑 1 個副本。多個 cluster 或廠區共用一個 Grafana 時�
 ## 6. 證據（送給 LLM 的各包）
 
 事故時間窗是告警開始前 `logs.window_padding_minutes`（10）分鐘到現在；「事故前」是再往前 `logs.baseline_minutes`（30）分鐘。
-日誌的次數比較與 service graph 的基線用同一個定義（`src/promql.py` 的 `Window`）。任何一包撈不到都不擋分析，原因寫進補充說明。
+日誌的次數比較與 service graph 的基線用同一個定義（`src/promql.py` 的 `Window`）。**指標走勢不用這個定義**：它從事故開始前
+`metrics.lookback_minutes`（60）分鐘查到現在，基準是事故開始前那一段的中位數。另外提示詞裡「事故期間幾分鐘」（`count_windows.during_minutes`）
+是四捨五入，`window_minutes` 是無條件進位，兩者可能差 1（已知不一致，之後收斂）。任何一包撈不到都不擋分析，原因寫進補充說明。
 
 | 包 | 內容 | 怎麼來 |
 | --- | --- | --- |
@@ -343,7 +345,7 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 以前常錯的 s12（句子裡沒寫 `vmselect`）、h01（憑證上的主機還是閘道）、h07（寫入端還是儲存端）這一輪都是 5/5：兩端都在鏈裡就算對。
 
 **這些數字不能代表什麼**：案例是人造的，比真實日誌乾淨，不是產線準確率；案例少，差一兩次分不出是不是巧合；留出的也是同一個人寫的；
-只測了一個模型；計分只看排第一的名稱與關鍵字，依據等級的規則合不合理、建議有沒有用沒有量；**案例裡的關係是寫死的、沒有 Trace，量不到延遲邊列表與請求的日誌**。
+只測了一個模型；計分只看答案的系統有沒有在鏈裡、有沒有提到重點字，依據等級的規則合不合理、建議有沒有用沒有量；**案例裡的關係是寫死的、沒有 Trace，量不到延遲邊列表與請求的日誌**。
 
 ## 13. 驗證狀態
 
@@ -383,7 +385,7 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 
 | 檔案 | 行數 | 職責 |
 | --- | --- | --- |
-| `src/server.py` | 218 | 收 Webhook、debounce、單一工作執行緒、`/healthz` |
+| `src/server.py` | 219 | 收 Webhook、debounce、單一工作執行緒、`/healthz` |
 | `src/main.py` | 307 | 一輪的流程 |
 | `src/config.py` | 394 | 讀 `config.yaml`（嚴格檢查） |
 | `src/grafana.py` | 213 | 解析 Webhook、對 Grafana 的 HTTP、資料源代理的通道（`DatasourceProxy`）、指標查詢、註記 |
@@ -394,8 +396,8 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 | `src/grouping.py` | 181 | 收斂、結案、哪些連結可以合併（`failing_links`）（純函式） |
 | `src/evidence.py` | 779 | 收集證據、證據概況、依據等級的判定 |
 | `src/rca.py` | 278 | 組提示詞、呼叫 LLM、檢查回答、下一步建議（不排版） |
-| `src/report.py` | 129 | 註記上每一行的寫法與整份註記的組裝 |
-| `src/outputs.py` | 157 | 事故 API、修復請求（佔位、不重送、重試） |
+| `src/report.py` | 140 | 註記上每一行的寫法與整份註記的組裝 |
+| `src/outputs.py` | 161 | 事故 API、修復請求（佔位、不重送、重試） |
 | `src/db.py` | 286 | 建表與自動補欄位 |
 
 另外：`config.example.yaml`（設定的完整說明）、`deploy/helm/aiops-lite`、`deploy/fluent-bit/`（三個系統的範例）、`dashboards/`、

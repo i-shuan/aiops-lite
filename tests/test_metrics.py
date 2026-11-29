@@ -3,7 +3,6 @@
 （序列第一次存在 Prometheus 3.5.0；指標一律是 VictoriaMetrics 之後，同一批序列寫進 VictoriaMetrics 重錄，數值一樣）。"""
 from __future__ import annotations
 
-import json
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
@@ -11,10 +10,11 @@ import httpx
 import pytest
 
 from src import evidence as gather
+from src import promql
 from src import rca
 from src.grafana import Grafana, GrafanaError
 from src.grouping import Alert, converge
-from src.main import ConfigError, Settings
+from src.config import ConfigError, Settings
 from tests.conftest import collect_evidence, recorded
 from tests.test_main import world  # noqa: F401（fixture）
 
@@ -162,7 +162,7 @@ def test_many_series_keep_only_the_largest_and_say_how_many_were_dropped():
 @pytest.mark.parametrize("name", ['mq"} or vector(1) #', "a\\b", "line\nbreak", 'x"y'])
 def test_service_names_from_alert_labels_cannot_break_out_of_the_query_string(name):
     """系統名稱來自告警的標籤（外部輸入）。跳脫後整段仍然是一個字串：引號前面都有反斜線、沒有裸的換行。"""
-    escaped = gather.promql_string(name)
+    escaped = promql.string(name)
     assert "\n" not in escaped
     for i, ch in enumerate(escaped):
         if ch == '"':

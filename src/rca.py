@@ -1,12 +1,13 @@
 """RCA：Python 不推理，只收集證據交給 LLM，再檢查它有沒有瞎編。
 
   1. 這個事故收斂的告警（系統、規則、開始時間、嚴重度、觸發當下的數值、是否已恢復）
-  2. 系統上下游關係邊（設定檔）
+  2. 系統之間的關係（從 service graph、呼叫鏈、錯誤日誌學到的，帶來源；Tempo 的還有延遲與基線）
   3. 事故時間窗內的錯誤日誌樣本（有就附，沒有就空）
   4. eqp_id／lot_id／carrier_id 在錯誤日誌裡的出現次數
   5. 關聯時間線：出現最多次的批號／載具，在各系統的紀錄照時間排好。工廠沒有 trace id，用它代替
+  6b. 請求的日誌：用呼叫鏈的 trace id 回頭撈同一個請求的日誌（不限等級）
   6. 呼叫鏈：失敗請求實際的呼叫路徑。有埋點的 IT 服務才有
-  7. 指標走勢（VictoriaMetrics，Prometheus 相容）：設定的查詢在事故前後的數值變化。有設定才有
+  7. 指標走勢（VictoriaMetrics）：設定的查詢在事故前後的數值變化。有設定才有
 
 錯誤日誌交給 LLM 之前先處理過（_profile_logs）：同類去重、各系統最早的錯誤不被擠掉、事故前後各出現幾筆、警告。
 另外由程式產生「證據概況」（overview）：手上有哪些、缺哪些與原因，寫在註記上，也交給 LLM。
@@ -243,12 +244,6 @@ def read_actions(text: str, evidence: dict[str, Any], *, id_pattern: str = DEFAU
     return out[:MAX_ACTIONS]
 
 
-def check_answer(text: str, evidence: dict[str, Any], *, max_summary_chars: int = 300,
-                 id_pattern: str = DEFAULT_ID_PATTERN) -> str:
-    """read_answer 只取摘要的那一半（通過檢查回傳摘要文字，不通過丟 ValueError）。"""
-    return read_answer(text, evidence, max_summary_chars=max_summary_chars, id_pattern=id_pattern)[0]
-
-
 @dataclass(frozen=True)
 class Analysis:
     line: str          # 註記的「根因分析」那一行：[LLM 推論] … 或 [未經分析] …
@@ -281,12 +276,3 @@ def analyze_full(incident: Incident, evidence: dict[str, Any], *, api_url: str, 
         return Analysis(fallback, False, reason, "", failure="unreachable" if isinstance(e, httpx.HTTPError) else "rejected")
     return Analysis(f"[LLM 推論] {summary}", True, "", report.chain_text(candidates, options.max_summary_chars),
                     report.actions_text(read_actions(answer, evidence, id_pattern=options.id_pattern)))
-
-
-def analyze(incident: Incident, evidence: dict[str, Any], *, api_url: str, api_key: str, model: str,
-            transport: httpx.BaseTransport | None = None, options: LlmOptions = LlmOptions(),
-            overview_text: str = "") -> tuple[str, bool, str]:
-    """analyze_full 的前三項：(註記的根因分析那一行, 是不是通過檢查的 LLM 推論, 沒通過的原因)。"""
-    got = analyze_full(incident, evidence, api_url=api_url, api_key=api_key, model=model, transport=transport,
-                       options=options, overview_text=overview_text)
-    return got.line, got.analyzed, got.reason

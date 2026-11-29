@@ -14,8 +14,8 @@ from src import rca
 from src.grafana import Grafana, parse_webhook
 from src.logs import LogFields
 from src.grouping import Alert, converge
-from src.main import ConfigError, Settings
-from tests.conftest import collect_evidence, SHIFT, log_row, recorded_rows, recorded_trace, shifted, victoria, webhook
+from src.config import ConfigError, Settings
+from tests.conftest import analyze, collect_evidence, SHIFT, log_row, recorded_rows, recorded_trace, shifted, victoria, webhook
 
 T0 = datetime(2026, 11, 21, 2, 41, 10, tzinfo=timezone.utc)
 NOW = T0 + timedelta(seconds=64)
@@ -229,12 +229,12 @@ def test_a_system_seen_only_in_the_call_chain_may_be_named_but_an_invented_one_m
     inc = incident("web-portal", "mes-api")
     ev = collect(fake, inc, traces="vt-uid")
     good = {"summary": "源頭可能是 mes-db 連線被拒，mes-api 與 web-portal 連帶失敗", "systems": ["mes-db", "mes-api"], "ids": []}
-    line, analyzed, _ = rca.analyze(inc, ev, transport=llm_returning(good)[0], **LLM)
+    line, analyzed, _ = analyze(inc, ev, transport=llm_returning(good)[0], **LLM)
     assert analyzed and "mes-db" in line                                # mes-db 沒有告警、也不在關係邊，但呼叫鏈裡真的有
     without = collect(fake, inc)                                        # 沒有 Trace：同一個答案就沒有憑據
-    assert not rca.analyze(inc, without, transport=llm_returning(good)[0], **LLM)[1]
+    assert not analyze(inc, without, transport=llm_returning(good)[0], **LLM)[1]
     invented = {**good, "summary": "源頭可能是 billing-db 連線被拒", "systems": ["billing-db"]}
-    assert not rca.analyze(inc, ev, transport=llm_returning(invented)[0], **LLM)[1]
+    assert not analyze(inc, ev, transport=llm_returning(invented)[0], **LLM)[1]
 
 
 def test_system_prompt_explains_how_to_read_timelines_and_call_chains():
@@ -329,7 +329,7 @@ def test_ids_that_only_appear_in_log_messages_count_as_evidence(fake):
     ev["error_logs"] = [{"time": "2026-11-21T02:41:07Z", "system": "cim-eap",
                          "message": "publish timed out lot=LOT24A0031 eqp=EQP-CVD-07"}]
     answer = {"summary": "cim-eap 發佈逾時，集中在 EQP-CVD-07", "systems": ["cim-eap"], "ids": ["EQP-CVD-07", "LOT24A0031"]}
-    assert rca.check_answer(json.dumps(answer), ev).startswith("cim-eap 發佈逾時")
+    assert rca.read_answer(json.dumps(answer), ev)[0].startswith("cim-eap 發佈逾時")
     for invented in ("EQP-LITHO-11", "", 7):
         with pytest.raises(ValueError, match="點名了證據裡沒有的名稱"):
-            rca.check_answer(json.dumps({**answer, "ids": [invented]}), ev)
+            rca.read_answer(json.dumps({**answer, "ids": [invented]}), ev)[0]

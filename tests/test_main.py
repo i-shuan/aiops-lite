@@ -10,13 +10,13 @@ import sqlalchemy as sa
 
 from src import db as dbmod
 from src.grafana import parse_webhook
-from src.main import ConfigError, Settings, process, split_batch
+from src.config import ConfigError, Settings
+from src.main import process, split_batch
 from tests.conftest import SHIFT, recorded_trace, shifted_trace, webhook
 
 T0 = datetime(2026, 11, 21, 2, 41, 10, tzinfo=timezone.utc)  # 樣本裡第一筆告警（MQ）的 startsAt
 LLM_ANSWER = {"summary": "mq-broker 佇列積壓可能是源頭，下游 cim-eap 的 T3 逾時集中在機台 EQP-CVD-07",
               "systems": ["mq-broker", "cim-eap"], "ids": ["EQP-CVD-07"]}
-BASE_ENV = {"GRAFANA_URL": "http://g", "GRAFANA_TOKEN": "t", "AIOPS_WEBHOOK_TOKEN": "w"}
 
 
 @pytest.fixture

@@ -11,8 +11,8 @@ import pytest
 import sqlalchemy as sa
 
 from src import db as dbmod
-from src.main import Settings, process
-from src import server as servermod
+from src.config import Settings
+from src.main import process
 from src.server import Debounce, serve
 from tests.conftest import webhook
 
