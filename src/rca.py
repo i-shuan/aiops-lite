@@ -150,6 +150,11 @@ def call_llm(api_url: str, api_key: str, model: str, prompt: str, transport: htt
     return str(r.json()["choices"][0]["message"]["content"])
 
 
+def parse_answer(text: str) -> Any:
+    """LLM 的回答 → JSON。模型常把 JSON 包在 ```json … ``` 裡：先拿掉。不是 JSON 丟 ValueError。"""
+    return json.loads(text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip())
+
+
 def read_answer(text: str, evidence: dict[str, Any], *, max_summary_chars: int = 300,
                 id_pattern: str = DEFAULT_ID_PATTERN) -> tuple[str, list[dict[str, Any]]]:
     """幻覺檢查：LLM 點名的系統與機台／批號必須真的在證據裡。通過回傳 (摘要, 可能的原因)，不通過丟 ValueError。
@@ -164,8 +169,7 @@ def read_answer(text: str, evidence: dict[str, Any], *, max_summary_chars: int =
     （role="alternative"，最多 MAX_ALTERNATIVES 個，照等級排），每個是 {source, role, grade, reason}。
     **模型不給分數**：grade 由 evidence_grade() 照證據判定；模型自己標成推測（kind=inference）的一律是 inference（只會往下調）。
     找不到憑據的名稱：鏈的第一步、或結論提到它 → 整份不採用；其餘的 → 只拿掉那一個。"""
-    body = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-    answer = json.loads(body)
+    answer = parse_answer(text)
     summary = " ".join(str(answer["summary"]).split())
     if not summary:
         raise ValueError("summary 是空的")
@@ -233,8 +237,7 @@ def read_actions(text: str, evidence: dict[str, Any], *, id_pattern: str = DEFAU
     """LLM 回答裡的下一步建議（actions）：最多 MAX_ACTIONS 條，每條截到 ACTION_CHARS 個字。選填，沒有就是空的。
     建議裡出現機台、批號樣式的識別碼，一樣要在證據裡找得到；找不到的那一條拿掉（不因此退回整份分析）。
     這些只是寫在註記上給人看的文字：程式不會執行，也不會拿它去觸發修復流程。"""
-    body = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-    raw = json.loads(body).get("actions")
+    raw = parse_answer(text).get("actions")
     corpus = json.dumps(evidence, ensure_ascii=False)
     out = []
     for item in raw if isinstance(raw, list) else []:

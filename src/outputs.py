@@ -29,6 +29,7 @@ import httpx
 
 from src import report
 from src.grouping import Incident
+from src.times import iso_seconds
 
 log = logging.getLogger("aiops_lite.outputs")
 
@@ -51,7 +52,7 @@ class OutputOptions:
 
 
 def _iso(t: datetime | None) -> str | None:
-    return t.strftime("%Y-%m-%dT%H:%M:%SZ") if t else None
+    return iso_seconds(t) if t else None
 
 
 def _key(payload: dict[str, Any]) -> str:

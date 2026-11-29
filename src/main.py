@@ -103,11 +103,8 @@ def observe(settings: Settings, grafana: Grafana, db: Database, firing: list[gro
         traces, logs = trace_store(settings, grafana), log_store(settings, grafana)
         try:
             if traces is not None:
-                found = sorted(traces.search_error_traces(names, start, now, gather.TRACE_SEARCH_LIMIT), key=lambda t: t["start"], reverse=True)
-                chains = []
-                for t in found[:MAX_LINK_TRACES]:
-                    raw = t["trace"] or traces.get_trace(t["id"]) or {}
-                    chains.append(gather.summarize_trace(raw, t["id"], settings.evidence, gather.senders_of(raw, traces)))
+                found = gather.recent_error_traces(traces, names, start, now, gather.TRACE_SEARCH_LIMIT)[:MAX_LINK_TRACES]
+                chains = [gather.chain_of(traces, t["id"], t["trace"], settings.evidence) for t in found]
                 seen = {"call_chains": [c for c in chains if c]}
                 trace_calls, failing_calls = gather.calls_in(seen), gather.calls_in(seen, failed_only=True)
                 messaging_calls = gather.calls_in(seen, messaging_only=True)

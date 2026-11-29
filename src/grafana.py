@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import logging
 import math
-import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -21,6 +20,7 @@ from typing import Any, Protocol
 import httpx
 
 from src.grouping import Alert
+from src.times import parse_rfc3339
 
 log = logging.getLogger("aiops_lite.grafana")
 
@@ -53,8 +53,7 @@ def _when(raw: Any) -> datetime | None:
     text = str(raw or "")
     if not text or text.startswith("0001-"):
         return None
-    # 小數秒最多留 6 位（Grafana 給奈秒，舊版 Python 的 fromisoformat 不吃）
-    return datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", text.replace("Z", "+00:00"))).astimezone(timezone.utc)
+    return parse_rfc3339(text).astimezone(timezone.utc)
 
 
 def parse_webhook(payload: Any, names: LabelNames = LabelNames()) -> tuple[list[Alert], list[str]]:
