@@ -17,6 +17,13 @@ FIXTURES = Path(__file__).parent / "fixtures" / "grafana13"
 
 from tests import logsql  # noqa: E402
 from src import evidence as gather
+from src import rca
+
+
+def analyze(*args, **kwargs) -> tuple[str, bool, str]:
+    """rca.analyze_full 的前三項：(註記的根因分析那一行, 是不是通過檢查的 LLM 推論, 沒通過的原因)。只給測試讀起來方便。"""
+    got = rca.analyze_full(*args, **kwargs)
+    return got.line, got.analyzed, got.reason
 
 
 def recorded(name: str) -> dict:

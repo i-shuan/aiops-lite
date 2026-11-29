@@ -32,7 +32,7 @@
 ## 2. 檔案與依賴方向
 
 ```
-grouping、promql（不依賴任何模組）
+grouping、promql、times（不依賴任何模組）
    ▲
 report、db、grafana、outputs
    ▲
@@ -58,11 +58,12 @@ server（HTTP 服務與排程；流程只呼叫 main 的那一輪，另外直接
 | `src/logs.py` | 日誌來源的介面（`LogStore`）與兩種實作（VictoriaLogs、Elasticsearch）：同一組方法，回同一種形狀 |
 | `src/traces.py` | Trace 來源的介面（`TraceStore`）與兩種實作（VictoriaTraces、Tempo）：同一組方法，回同一種形狀（Jaeger 的） |
 | `src/graph.py` | 系統之間的關係。查詢與算術：讀 Tempo 的 service graph（含延遲邊列表：事故期間與事故前的請求量、失敗率、p95、平均）、從日誌找提到的系統（只提供事實，要不要合併由 `grouping.failing_links` 決定）；子圖裁切：`prune`（兩跳、排序、上限，純函式）。格式化給 LLM 在 `evidence.relation` |
+| `src/times.py` | 時間的解析（RFC3339，小數秒到奈秒）與給 LLM、下游看的 UTC 格式（純函式）。要讀或寫這兩種時間就用它，不要各寫一份 |
 | `src/promql.py` | 時間窗（事故期間與事故前的基線，全部共用同一個定義）、PromQL 組裝、捨入與倍數（純函式，不連線） |
 | `src/grouping.py` | 收斂（純函式）：同實體合併、有連結的併成一張、併入進行中事故、結案；**哪些連結可以拿來合併的規則也在這裡**（`failing_links`） |
-| `src/evidence.py` | 收集證據（日誌、呼叫鏈含訊息佇列的連結、指標走勢、系統關係）、證據概況、依據等級的判定（`evidence_grade`）。別的模組用 `from src import evidence as gather` 引用（區域變數常叫 evidence） |
+| `src/evidence.py` | 收集證據（日誌、呼叫鏈含訊息佇列的連結、指標走勢、系統關係；合併事故時看呼叫鏈也用這裡的 `recent_error_traces`／`chain_of`）、證據概況、依據等級的判定（`evidence_grade`）。別的模組用 `from src import evidence as gather` 引用（區域變數常叫 evidence） |
 | `src/rca.py` | 組 Prompt、呼叫 LLM、幻覺檢查、下一步建議。只產生結構化的結果，不排版 |
-| `src/report.py` | 註記上每一行的寫法都在這裡（純函式）：因果鏈與別的解釋的寫法、等級的字樣、下一步建議、LLM 不通時的說明與證據列表、整份註記的組裝 |
+| `src/report.py` | 註記上每一行的寫法都在這裡（純函式）：因果鏈與別的解釋的寫法、等級的字樣、下一步建議、LLM 不通時的說明與證據列表、整份註記的組裝。事故上結構化的分析結果（`chain`、`next_steps`、`failure_kind`、`facts`、`evidence_brief`）→ 文字只在 `notes()`；別的模組要用分析結果就讀結構化的欄位，**不准反過來拆註記的文字** |
 | `src/outputs.py` | 註記以外的兩個出口：事故 API、修復請求（含佔位、不重送、重試） |
 | `src/db.py` | SQLAlchemy Core（SQLite／PostgreSQL），啟動自動建表與補欄位 |
 

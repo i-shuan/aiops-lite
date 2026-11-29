@@ -17,7 +17,8 @@ from src import db as dbmod
 from src.grafana import Grafana, GrafanaError
 from src.grouping import Alert, converge
 from src.logs import Elasticsearch, LogFields, VictoriaLogs
-from src.main import ConfigError, Settings, log_store, trace_store
+from src.config import ConfigError, Settings
+from src.main import log_store, trace_store
 from src.traces import Tempo, VictoriaTraces, _from_otlp, _traceql_regex
 from tests.conftest import FIXTURES, FakeGrafana, recorded, recorded_rows, recorded_trace
 from tests.test_main import rows, world  # noqa: F401（fixture）

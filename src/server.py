@@ -27,11 +27,12 @@ from typing import Any, Callable
 
 from src.db import Database
 from src.grafana import WebhookError, parse_webhook
-from src.main import ConfigError, Settings, log_summary, process, setup_logging
+from src.config import ConfigError, Settings
+from src.main import log_summary, process, setup_logging
 
 log = logging.getLogger("aiops_lite.server")
 
-# 這個檔案沒有寫死的門檻，都在 config.yaml（選填，預設值見 main.Settings）：
+# 這個檔案沒有寫死的門檻，都在 config.yaml（選填，預設值見 config.Settings）：
 #   webhook.max_body_bytes       Webhook 內容大小上限（1 MB）
 #   retry_failed_round_seconds   一輪失敗（資料庫斷線）之後多久再試（30 秒）
 #   healthcheck.stuck_seconds    一輪跑多久算卡死（600 秒）。正常的一輪是幾秒；最慢的情況是每個進行中事故各等一次日誌查詢與 LLM 的逾時，

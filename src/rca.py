@@ -1,12 +1,13 @@
 """RCA：Python 不推理，只收集證據交給 LLM，再檢查它有沒有瞎編。
 
   1. 這個事故收斂的告警（系統、規則、開始時間、嚴重度、觸發當下的數值、是否已恢復）
-  2. 系統上下游關係邊（設定檔）
+  2. 系統之間的關係（從 service graph、呼叫鏈、錯誤日誌學到的，帶來源；Tempo 的還有延遲與基線）
   3. 事故時間窗內的錯誤日誌樣本（有就附，沒有就空）
   4. eqp_id／lot_id／carrier_id 在錯誤日誌裡的出現次數
   5. 關聯時間線：出現最多次的批號／載具，在各系統的紀錄照時間排好。工廠沒有 trace id，用它代替
+  6b. 請求的日誌：用呼叫鏈的 trace id 回頭撈同一個請求的日誌（不限等級）
   6. 呼叫鏈：失敗請求實際的呼叫路徑。有埋點的 IT 服務才有
-  7. 指標走勢（VictoriaMetrics，Prometheus 相容）：設定的查詢在事故前後的數值變化。有設定才有
+  7. 指標走勢（VictoriaMetrics）：設定的查詢在事故前後的數值變化。有設定才有
 
 錯誤日誌交給 LLM 之前先處理過（_profile_logs）：同類去重、各系統最早的錯誤不被擠掉、事故前後各出現幾筆、警告。
 另外由程式產生「證據概況」（overview）：手上有哪些、缺哪些與原因，寫在註記上，也交給 LLM。
@@ -149,6 +150,11 @@ def call_llm(api_url: str, api_key: str, model: str, prompt: str, transport: htt
     return str(r.json()["choices"][0]["message"]["content"])
 
 
+def parse_answer(text: str) -> Any:
+    """LLM 的回答 → JSON。模型常把 JSON 包在 ```json … ``` 裡：先拿掉。不是 JSON 丟 ValueError。"""
+    return json.loads(text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip())
+
+
 def read_answer(text: str, evidence: dict[str, Any], *, max_summary_chars: int = 300,
                 id_pattern: str = DEFAULT_ID_PATTERN) -> tuple[str, list[dict[str, Any]]]:
     """幻覺檢查：LLM 點名的系統與機台／批號必須真的在證據裡。通過回傳 (摘要, 可能的原因)，不通過丟 ValueError。
@@ -163,8 +169,7 @@ def read_answer(text: str, evidence: dict[str, Any], *, max_summary_chars: int =
     （role="alternative"，最多 MAX_ALTERNATIVES 個，照等級排），每個是 {source, role, grade, reason}。
     **模型不給分數**：grade 由 evidence_grade() 照證據判定；模型自己標成推測（kind=inference）的一律是 inference（只會往下調）。
     找不到憑據的名稱：鏈的第一步、或結論提到它 → 整份不採用；其餘的 → 只拿掉那一個。"""
-    body = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-    answer = json.loads(body)
+    answer = parse_answer(text)
     summary = " ".join(str(answer["summary"]).split())
     if not summary:
         raise ValueError("summary 是空的")
@@ -232,8 +237,7 @@ def read_actions(text: str, evidence: dict[str, Any], *, id_pattern: str = DEFAU
     """LLM 回答裡的下一步建議（actions）：最多 MAX_ACTIONS 條，每條截到 ACTION_CHARS 個字。選填，沒有就是空的。
     建議裡出現機台、批號樣式的識別碼，一樣要在證據裡找得到；找不到的那一條拿掉（不因此退回整份分析）。
     這些只是寫在註記上給人看的文字：程式不會執行，也不會拿它去觸發修復流程。"""
-    body = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-    raw = json.loads(body).get("actions")
+    raw = parse_answer(text).get("actions")
     corpus = json.dumps(evidence, ensure_ascii=False)
     out = []
     for item in raw if isinstance(raw, list) else []:
@@ -243,19 +247,13 @@ def read_actions(text: str, evidence: dict[str, Any], *, id_pattern: str = DEFAU
     return out[:MAX_ACTIONS]
 
 
-def check_answer(text: str, evidence: dict[str, Any], *, max_summary_chars: int = 300,
-                 id_pattern: str = DEFAULT_ID_PATTERN) -> str:
-    """read_answer 只取摘要的那一半（通過檢查回傳摘要文字，不通過丟 ValueError）。"""
-    return read_answer(text, evidence, max_summary_chars=max_summary_chars, id_pattern=id_pattern)[0]
-
-
 @dataclass(frozen=True)
 class Analysis:
     line: str          # 註記的「根因分析」那一行：[LLM 推論] … 或 [未經分析] …
     analyzed: bool     # 是不是通過檢查的 LLM 推論
     reason: str        # 沒通過的原因
-    candidates: str    # 註記上「經過」與「另一種可能」的幾行（report.chain_text）；沒有就是空字串
-    actions: str = ""  # 註記上「下一步建議｜…」那一行（actions_text）；沒有就是空字串
+    chain: list[dict[str, Any]]   # 因果鏈與別的解釋：[{source, role, grade, reason}]（reason 截到 max_summary_chars）；沒有就是空的
+    next_steps: list[str] = ()    # 下一步建議（read_actions）；沒有就是空的
     failure: str = ""  # 沒有分析的話是哪一種：unreachable（連不上、逾時、回錯誤碼）／rejected（有回答但沒通過檢查）；其餘是空的
 
 
@@ -265,7 +263,7 @@ def analyze_full(incident: Incident, evidence: dict[str, Any], *, api_url: str, 
     """問 LLM 並檢查回答。任何失敗都退回原始摘要（沒有可能原因），不丟例外。"""
     fallback = f"[未經分析] {report.raw_summary(incident)}"
     if not api_url or not model:
-        return Analysis(fallback, False, "沒有設定 llm.url、llm.model", "")
+        return Analysis(fallback, False, "沒有設定 llm.url、llm.model", [])
     try:
         prompt = build_prompt(evidence, overview_text)
         log.debug("事故 %s 送給 LLM 的內容：\n%s", incident.uid, prompt)
@@ -278,15 +276,7 @@ def analyze_full(incident: Incident, evidence: dict[str, Any], *, api_url: str, 
         reason = f"{type(e).__name__}: {e}"[:300]
         log.warning("事故 %s 的 LLM 分析沒有採用：%s", incident.uid, reason)
         # 連不上、逾時、回 4xx／5xx 是「LLM 不通」；其餘是它有回答、但格式不對或沒通過幻覺檢查
-        return Analysis(fallback, False, reason, "", failure="unreachable" if isinstance(e, httpx.HTTPError) else "rejected")
-    return Analysis(f"[LLM 推論] {summary}", True, "", report.chain_text(candidates, options.max_summary_chars),
-                    report.actions_text(read_actions(answer, evidence, id_pattern=options.id_pattern)))
-
-
-def analyze(incident: Incident, evidence: dict[str, Any], *, api_url: str, api_key: str, model: str,
-            transport: httpx.BaseTransport | None = None, options: LlmOptions = LlmOptions(),
-            overview_text: str = "") -> tuple[str, bool, str]:
-    """analyze_full 的前三項：(註記的根因分析那一行, 是不是通過檢查的 LLM 推論, 沒通過的原因)。"""
-    got = analyze_full(incident, evidence, api_url=api_url, api_key=api_key, model=model, transport=transport,
-                       options=options, overview_text=overview_text)
-    return got.line, got.analyzed, got.reason
+        return Analysis(fallback, False, reason, [], failure="unreachable" if isinstance(e, httpx.HTTPError) else "rejected")
+    return Analysis(f"[LLM 推論] {summary}", True, "",
+                    [{**step, "reason": step["reason"][:options.max_summary_chars]} for step in candidates],
+                    read_actions(answer, evidence, id_pattern=options.id_pattern))

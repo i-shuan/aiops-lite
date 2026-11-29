@@ -27,6 +27,8 @@ inbox = sa.Table(
     sa.Column("alert", sa.Text, nullable=False),  # JSON：grouping.Alert 的欄位
 )
 
+ANALYSIS_FIELDS = ("chain", "next_steps", "failure_kind", "facts", "evidence_brief")   # Incident 上存進 analysis 欄位的那幾個
+
 incidents = sa.Table(
     "incidents", metadata,
     sa.Column("uid", sa.String(32), primary_key=True),
@@ -49,6 +51,8 @@ incidents = sa.Table(
     sa.Column("evidence_note", sa.Text),   # 可以是 NULL（舊資料、還沒收集過證據）
     sa.Column("actions_note", sa.Text),    # 註記上「自動修復｜…」那一行；可以是 NULL（沒有修復流程）
     sa.Column("suggestions", sa.Text),     # 註記上「下一步建議｜…」那一行（LLM 寫的）；可以是 NULL
+    sa.Column("analysis", sa.Text),        # JSON：分析的結構化結果（chain、next_steps、failure_kind、facts、evidence_brief）。
+    #                                        上面三欄是它排好版的文字；舊資料是 NULL
     sa.Column("updated_at", TS, nullable=False),
 )
 
@@ -168,7 +172,7 @@ class Database:
             summary=row["summary"], analyzed=bool(row["analyzed"]), annotation_id=row["annotation_id"],
             annotated=bool(row["annotated"]), llm_failures=row["llm_failures"], llm_next_try=_utc(row["llm_next_try"]),
             evidence_note=row["evidence_note"] or "", candidates=row["candidates"] or "", actions_note=row["actions_note"] or "",
-            suggestions=row["suggestions"] or "")
+            suggestions=row["suggestions"] or "", **{k: v for k, v in json.loads(row["analysis"] or "{}").items() if k in ANALYSIS_FIELDS})
 
     def _select(self, where: Any) -> list[Incident]:
         with self.engine.connect() as conn:
@@ -200,6 +204,7 @@ class Database:
                     "analyzed": inc.analyzed, "annotation_id": inc.annotation_id, "annotated": inc.annotated,
                     "llm_failures": inc.llm_failures, "llm_next_try": inc.llm_next_try,
                     "evidence_note": inc.evidence_note, "candidates": inc.candidates, "actions_note": inc.actions_note, "suggestions": inc.suggestions,
+                    "analysis": json.dumps({k: getattr(inc, k) for k in ANALYSIS_FIELDS}, ensure_ascii=False),
                     "updated_at": now}
                 done = conn.execute(sa.update(incidents).where(incidents.c.uid == inc.uid).values(**values))
                 if done.rowcount == 0:

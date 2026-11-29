@@ -37,6 +37,7 @@ KINDS = {"messaging_system": "messaging", "database": "database"}   # Tempo 標�
 VIRTUAL_CLIENT = "user"   # Tempo 把「沒有上游的入口請求」畫成 client="user" 的虛擬節點：不是系統，不記
 MIN_NAME_CHARS = 3        # 用名稱比對日誌文字時，名稱至少要這麼長（跟 rca.MIN_NAME_CHARS 同一個理由）。未驗證泛化
 # 一條邊在這段時間的數字（latency() 算的）。查詢層算、裁切層照搬、證據層原樣交給 LLM：三個地方用同一份清單
+EDGE_COUNTS = ("requests", "failed", "kind")   # service graph 每條邊都有的（VictoriaTraces 的 requests／failed 是 None）
 EDGE_FIELDS = ("rps", "rps_baseline", "error_rate_pct", "error_rate_baseline_pct", "p95_ms", "p95_baseline_ms", "p95_ratio",
                "avg_ms", "avg_baseline_ms", "avg_ratio", "latency_from")
 
@@ -198,7 +199,7 @@ def prune(first: list[dict[str, Any]], second: list[dict[str, Any]], live: list[
                 continue
             seen.add(key)
             numbers = numbers_of.get((row["caller"], row["callee"])) if row["source"] == "service_graph" else None
-            out.append({**row, "hops": hops, **({k: numbers[k] for k in ("requests", "failed", "kind", *EDGE_FIELDS)
+            out.append({**row, "hops": hops, **({k: numbers[k] for k in (*EDGE_COUNTS, *EDGE_FIELDS)
                                                  if numbers.get(k) is not None} if numbers else {})})
     growth = lambda e: e.get("p95_ratio", e.get("avg_ratio"))
     order = sorted(range(len(out)), key=lambda i: (out[i]["hops"], growth(out[i]) is None, -(growth(out[i]) or 0), i))

@@ -11,7 +11,7 @@ from src import rca, report
 from src.db import Database
 from src.grafana import Grafana, parse_webhook
 from src.grouping import converge
-from tests.conftest import collect_evidence, webhook
+from tests.conftest import analyze, collect_evidence, webhook
 
 T0 = datetime(2026, 11, 21, 2, 41, 10, tzinfo=timezone.utc)   # 樣本裡 MQ 告警的 startsAt
 NOW = T0 + timedelta(seconds=64)
@@ -77,7 +77,7 @@ def test_evidence_without_log_datasource_or_when_the_query_fails_is_still_usable
 
 def test_llm_answer_that_only_names_things_in_evidence_is_used(fake):
     transport, seen = llm(GOOD)
-    line, analyzed, reason = rca.analyze(incident(), evidence(fake), transport=transport, **LLM)
+    line, analyzed, reason = analyze(incident(), evidence(fake), transport=transport, **LLM)
     assert analyzed and reason == "" and line == f"[LLM 推論] {GOOD['summary']}"
     sent = json.loads(seen[0].content)
     assert str(seen[0].url) == "http://llm.test/v1/chat/completions" and sent["model"] == "m"
@@ -96,26 +96,26 @@ def test_llm_answer_that_only_names_things_in_evidence_is_used(fake):
 ])
 def test_bad_llm_answers_fall_back_to_the_raw_summary(fake, answer, why):
     transport, _ = llm(answer)
-    line, analyzed, reason = rca.analyze(incident(), evidence(fake), transport=transport, **LLM)
+    line, analyzed, reason = analyze(incident(), evidence(fake), transport=transport, **LLM)
     assert not analyzed and why in reason
     assert line == "[未經分析] mq-broker：MQ queue depth；cim-eap：CIM T3 timeout"
 
 
 def test_llm_http_error_falls_back(fake):
     transport, _ = llm(GOOD, status=500)
-    line, analyzed, reason = rca.analyze(incident(), evidence(fake), transport=transport, **LLM)
+    line, analyzed, reason = analyze(incident(), evidence(fake), transport=transport, **LLM)
     assert not analyzed and "500" in reason and line.startswith("[未經分析]")
 
 
 def test_without_llm_settings_nothing_is_sent(fake):
     transport, seen = llm(GOOD)
-    line, analyzed, reason = rca.analyze(incident(), evidence(fake), api_url="", api_key="", model="", transport=transport)
+    line, analyzed, reason = analyze(incident(), evidence(fake), api_url="", api_key="", model="", transport=transport)
     assert not analyzed and seen == [] and line.startswith("[未經分析]") and "沒有設定" in reason
 
 
 def test_fenced_json_and_full_endpoint_url_are_accepted(fake):
     transport, seen = llm("```json\n" + json.dumps(GOOD, ensure_ascii=False) + "\n```")
-    line, analyzed, _ = rca.analyze(incident(), evidence(fake), api_url="http://llm.test/v1/chat/completions",
+    line, analyzed, _ = analyze(incident(), evidence(fake), api_url="http://llm.test/v1/chat/completions",
                                     api_key="", model="m", transport=transport)
     assert analyzed and str(seen[0].url) == "http://llm.test/v1/chat/completions"
     assert "authorization" not in seen[0].headers
@@ -204,17 +204,17 @@ def test_inbox_keeps_alerts_in_arrival_order_until_they_are_processed_with_the_i
 def test_temperature_is_not_sent_unless_configured(fake):
     """有些模型只接受預設的 temperature，硬送 0 會被 400 拒絕（用真的 OpenAI 模型 gpt-6-luna 實測遇到的）。"""
     transport, seen = llm(GOOD)
-    rca.analyze(incident(), evidence(fake), transport=transport, **LLM)
+    analyze(incident(), evidence(fake), transport=transport, **LLM)
     assert "temperature" not in json.loads(seen[0].content)
     transport, seen = llm(GOOD)
-    rca.analyze(incident(), evidence(fake), transport=transport, options=rca.LlmOptions(temperature=0.2), **LLM)
+    analyze(incident(), evidence(fake), transport=transport, options=rca.LlmOptions(temperature=0.2), **LLM)
     assert json.loads(seen[0].content)["temperature"] == 0.2
     transport, seen = llm(GOOD)
-    rca.analyze(incident(), evidence(fake), transport=transport, options=rca.LlmOptions(temperature=0), **LLM)  # 0 是合法值，不能被當成「沒設」
+    analyze(incident(), evidence(fake), transport=transport, options=rca.LlmOptions(temperature=0), **LLM)  # 0 是合法值，不能被當成「沒設」
     assert json.loads(seen[0].content)["temperature"] == 0
 
 
 def test_a_model_rejecting_the_request_falls_back_and_the_reason_names_the_problem(fake):
     rejecting = httpx.MockTransport(lambda r: httpx.Response(400, json={"error": {"message": "Unsupported value: 'temperature'"}}))
-    line, analyzed, reason = rca.analyze(incident(), evidence(fake), transport=rejecting, options=rca.LlmOptions(temperature=0), **LLM)
+    line, analyzed, reason = analyze(incident(), evidence(fake), transport=rejecting, options=rca.LlmOptions(temperature=0), **LLM)
     assert not analyzed and "400" in reason and line.startswith("[未經分析]")

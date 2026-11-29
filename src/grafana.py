@@ -2,7 +2,7 @@
 
   parse_webhook       解析 Grafana 告警 webhook（Contact Point 推進來的）：哪條規則、哪個系統、嚴重度、firing／resolved
   Grafana.request     所有 HTTP 呼叫共用（重試、錯誤訊息）。日誌與 Trace 的查詢在 src/logs.py、src/traces.py，都經這裡走資料源代理
-  Grafana.query_range 指標：GET /api/datasources/proxy/uid/<uid>/api/v1/query_range（Prometheus 相容：VictoriaMetrics、Prometheus、Mimir）
+  Grafana.query_range 指標：GET /api/datasources/proxy/uid/<uid>/api/v1/query_range（VictoriaMetrics 的 Prometheus 相容 API）
   Grafana.query_instant  同一種資料源的單點查詢（/api/v1/query），讀 Tempo service graph 的指標用
   Grafana.upsert_annotation  POST／PATCH /api/annotations，每個事故一筆註記
 
@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import logging
 import math
-import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -21,6 +20,7 @@ from typing import Any, Protocol
 import httpx
 
 from src.grouping import Alert
+from src.times import parse_rfc3339
 
 log = logging.getLogger("aiops_lite.grafana")
 
@@ -53,8 +53,7 @@ def _when(raw: Any) -> datetime | None:
     text = str(raw or "")
     if not text or text.startswith("0001-"):
         return None
-    # 小數秒最多留 6 位（Grafana 給奈秒，舊版 Python 的 fromisoformat 不吃）
-    return datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", text.replace("Z", "+00:00"))).astimezone(timezone.utc)
+    return parse_rfc3339(text).astimezone(timezone.utc)
 
 
 def parse_webhook(payload: Any, names: LabelNames = LabelNames()) -> tuple[list[Alert], list[str]]:
@@ -149,7 +148,7 @@ class Grafana:
             return (r.status_code, data) if with_status else data
         raise GrafanaError(f"{method} {path} 重試後仍失敗：{last}")
 
-    # ── 指標（經 Grafana 的 Prometheus 相容資料源代理：Prometheus、VictoriaMetrics、Mimir…）──
+    # ── 指標（經 Grafana 的資料源代理查 VictoriaMetrics；資料源在 Grafana 上是 Prometheus 型別）──
 
     def query_range(self, datasource_uid: str, expr: str, start: datetime, end: datetime, step_seconds: int
                     ) -> list[dict[str, Any]]:

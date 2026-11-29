@@ -13,9 +13,9 @@ from src import db as dbmod
 from src import rca, report
 from src.grafana import Grafana, GrafanaError, LabelNames, parse_webhook
 from src.grouping import converge
-from src.main import ConfigError, Settings
+from src.config import ConfigError, Settings
 from src.logs import VictoriaLogs
-from tests.conftest import collect_evidence, replay, webhook
+from tests.conftest import analyze, collect_evidence, webhook
 
 T0 = datetime(2026, 11, 21, 2, 41, 10, tzinfo=timezone.utc)
 NOW = T0 + timedelta(seconds=64)
@@ -219,11 +219,11 @@ GOOD = {"summary": "源頭可能是 mq-broker，錯誤集中在 EQP-CVD-07", "sy
 
 def test_llm_timeout_and_system_prompt_reach_the_request(fake):
     transport, seen = llm_returning(GOOD)
-    rca.analyze(incident(), evidence(fake), transport=transport, options=rca.LlmOptions(timeout_seconds=7, system_prompt=PROMPT), **LLM)
+    analyze(incident(), evidence(fake), transport=transport, options=rca.LlmOptions(timeout_seconds=7, system_prompt=PROMPT), **LLM)
     assert seen[0].extensions["timeout"]["read"] == 7
     assert json.loads(seen[0].content)["messages"][0]["content"] == PROMPT
     transport, seen = llm_returning(GOOD)
-    rca.analyze(incident(), evidence(fake), transport=transport, **LLM)
+    analyze(incident(), evidence(fake), transport=transport, **LLM)
     assert seen[0].extensions["timeout"]["read"] == 60
     assert json.loads(seen[0].content)["messages"][0]["content"] == rca.SYSTEM_PROMPT
 
@@ -232,24 +232,24 @@ def test_generic_terms_with_digits_are_rejected_by_default_and_the_check_can_be_
     """預設樣式的已知副作用：模型寫了 HTTP2 這種泛稱、證據裡沒有，整段會被當成幻覺。可以換樣式或關掉。"""
     generic = {"summary": "mq-broker 的 HTTP2 連線中斷，影響 cim-eap", "systems": ["mq-broker", "cim-eap"], "ids": []}
     ev = evidence(fake)
-    line, analyzed, reason = rca.analyze(incident(), ev, transport=llm_returning(generic)[0], **LLM)
+    line, analyzed, reason = analyze(incident(), ev, transport=llm_returning(generic)[0], **LLM)
     assert not analyzed and "HTTP2" in reason
     only_equipment = rca.LlmOptions(id_pattern=r"EQP-[A-Z]+-\d+")
-    line, analyzed, _ = rca.analyze(incident(), ev, transport=llm_returning(generic)[0], options=only_equipment, **LLM)
+    line, analyzed, _ = analyze(incident(), ev, transport=llm_returning(generic)[0], options=only_equipment, **LLM)
     assert analyzed and "HTTP2" in line
     fake_equipment = {**generic, "summary": "集中在 EQP-LITHO-11"}
-    assert not rca.analyze(incident(), ev, transport=llm_returning(fake_equipment)[0], options=only_equipment, **LLM)[1]
+    assert not analyze(incident(), ev, transport=llm_returning(fake_equipment)[0], options=only_equipment, **LLM)[1]
     off = rca.LlmOptions(id_pattern="")
-    assert rca.analyze(incident(), ev, transport=llm_returning(fake_equipment)[0], options=off, **LLM)[1]  # 文字不檢查了
+    assert analyze(incident(), ev, transport=llm_returning(fake_equipment)[0], options=off, **LLM)[1]  # 文字不檢查了
     listed = {**generic, "ids": ["EQP-LITHO-11"]}
-    assert not rca.analyze(incident(), ev, transport=llm_returning(listed)[0], options=off, **LLM)[1]      # 清單照樣檢查
+    assert not analyze(incident(), ev, transport=llm_returning(listed)[0], options=off, **LLM)[1]      # 清單照樣檢查
     invented = {**generic, "summary": "erp-core 的 HTTP2 連線中斷", "systems": ["erp-core"]}
-    assert not rca.analyze(incident(), ev, transport=llm_returning(invented)[0], options=off, **LLM)[1]
+    assert not analyze(incident(), ev, transport=llm_returning(invented)[0], options=off, **LLM)[1]
 
 
 def test_summary_is_cut_at_the_configured_length(fake):
     long = {"summary": "源頭可能是 mq-broker。" + "很長的說明" * 100, "systems": ["mq-broker"], "ids": []}
-    line, analyzed, _ = rca.analyze(incident(), evidence(fake), transport=llm_returning(long)[0],
+    line, analyzed, _ = analyze(incident(), evidence(fake), transport=llm_returning(long)[0],
                                     options=rca.LlmOptions(max_summary_chars=40), **LLM)
     assert analyzed and len(line) == len("[LLM 推論] ") + 40
 

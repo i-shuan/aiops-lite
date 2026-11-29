@@ -17,7 +17,7 @@ from src import evidence as gather
 from src import db as dbmod
 from src import graph, rca
 from src.grafana import Grafana, GrafanaError, parse_webhook
-from src.main import ConfigError, Settings
+from src.config import ConfigError, Settings
 from tests.conftest import SHIFT, log_row, recorded_service_graph, recorded_trace, shifted_trace, webhook
 from tests.test_main import T0, rows, world  # noqa: F401（fixture）
 

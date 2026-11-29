@@ -22,9 +22,10 @@ from typing import Any
 from src import promql
 from src.grafana import Grafana, GrafanaError
 from src import graph
-from src.graph import EDGE_FIELDS
+from src.graph import EDGE_COUNTS, EDGE_FIELDS
 from src.grouping import Incident
 from src.logs import ERROR_LEVELS, MESSAGE_FIELD, TIME_FIELD, WARN_LEVELS, LogFields, LogStore
+from src.times import iso_seconds, parse_rfc3339
 from src.traces import TraceStore
 
 log = logging.getLogger("aiops_lite.rca")   # 沿用原本的 logger 名稱：現場的 log 篩選條件不用改
@@ -106,7 +107,7 @@ def relation(edge: Any) -> dict[str, Any]:
     # 一般的呼叫：被呼叫的出問題會影響呼叫它的。經訊息佇列的反過來：送訊息的（或佇列）出問題，收的那一端才會受影響
     asynchronous = edge.get("kind") == "messaging"
     out = {"upstream": edge["caller"], "downstream": edge["callee"]} if asynchronous else {"upstream": edge["callee"], "downstream": edge["caller"]}
-    out.update({k: edge[k] for k in ("source", "last_seen", "times", "requests", "failed", "kind", "hops", *EDGE_FIELDS)
+    out.update({k: edge[k] for k in ("source", "last_seen", "times", *EDGE_COUNTS, "hops", *EDGE_FIELDS)
                 if edge.get(k) not in (None, "")})
     return out
 
@@ -118,7 +119,7 @@ def collect_evidence(incident: Incident, edges: list[Any], grafana: Grafana, *, 
     logs 是 src/logs.py 的 VictoriaLogs 或 Elasticsearch，traces 是 src/traces.py 的 VictoriaTraces 或 Tempo；None = 沒接。
     這裡不管後面是哪一種：兩種來源回的日誌與 Trace 是同一種形狀。
     任何一包撈不到（沒設資料源、Grafana 回錯）都不擋分析：那一包留空，並在 notes 寫明原因。"""
-    iso = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
+    iso = iso_seconds
     window = promql.Window.of_incident(incident.started_at, incident.last_seen_at, now, padding_minutes=limits.window_padding_minutes,
                                        baseline_minutes=limits.baseline_minutes)
     start, end = window.start, window.end
@@ -152,10 +153,6 @@ def collect_evidence(incident: Incident, edges: list[Any], grafana: Grafana, *, 
     return evidence
 
 
-promql_string = promql.string   # 舊名稱（rca 照這個名字再匯出）
-_round = promql.round4
-
-
 def summarize_series(points: list[tuple[datetime, float]], incident_start: datetime, max_points: int) -> dict[str, Any] | None:
     """一條序列壓成：事故前的基準（中位數）、事故期間的最小／最大／最後一個值、相對基準的倍數、平均抽樣的幾個點。
     只做算術，不判斷「算不算異常」：那是 Grafana 規則的事，這裡沒有任何門檻。事故前沒有資料時 baseline 是 None。"""
@@ -164,20 +161,20 @@ def summarize_series(points: list[tuple[datetime, float]], incident_start: datet
     before = [v for t, v in points if t < incident_start]
     during = [(t, v) for t, v in points if t >= incident_start]
     baseline = statistics.median(before) if before else None
-    out: dict[str, Any] = {"baseline": None if baseline is None else _round(baseline)}
+    out: dict[str, Any] = {"baseline": None if baseline is None else promql.round4(baseline)}
     if during:
         values = [v for _t, v in during]
         peak_at = max(during, key=lambda tv: tv[1])[0]
-        out["during"] = {"min": _round(min(values)), "max": _round(max(values)), "last": _round(values[-1]),
+        out["during"] = {"min": promql.round4(min(values)), "max": promql.round4(max(values)), "last": promql.round4(values[-1]),
                          "max_at": peak_at.strftime("%H:%M:%SZ")}
         if baseline:   # 基準是 0 或沒有基準就不算倍數（除以零沒有意義）
-            out["last_vs_baseline"] = _round(values[-1] / baseline)
-            out["max_vs_baseline"] = _round(max(values) / baseline)
+            out["last_vs_baseline"] = promql.round4(values[-1] / baseline)
+            out["max_vs_baseline"] = promql.round4(max(values) / baseline)
     step = max(1, -(-len(points) // max_points))   # 無條件進位的整數除法
     picked = points[::step]
     if picked[-1] != points[-1]:
         picked.append(points[-1])   # 最後一個點一定留：它是「現在」
-    out["points"] = [{"t": t.strftime("%H:%M:%S"), "v": _round(v)} for t, v in picked]
+    out["points"] = [{"t": t.strftime("%H:%M:%S"), "v": promql.round4(v)} for t, v in picked]
     return out
 
 
@@ -191,7 +188,7 @@ def _collect_metrics(evidence: dict[str, Any], incident: Incident, grafana: Graf
         for service in incident.services:
             if query.services and service not in query.services:
                 continue
-            expr = query.expr.replace(SERVICE_PLACEHOLDER, promql_string(service))
+            expr = query.expr.replace(SERVICE_PLACEHOLDER, promql.string(service))
             try:
                 series = grafana.query_range(options.datasource_uid, expr, start, end, options.step_seconds)
             except GrafanaError as e:
@@ -219,9 +216,8 @@ def _collect_metrics(evidence: dict[str, Any], incident: Incident, grafana: Graf
 def stamp(raw: Any) -> datetime:
     """日誌的 _time（RFC3339，小數位數不固定）轉成時間，給排序用。字串直接比會排錯：
     "…:40.5Z" 會排在 "…:40Z" 前面。讀不懂的當成最早。"""
-    text = re.sub(r"(\.\d{6})\d+", r"\1", str(raw or "").replace("Z", "+00:00"))
     try:
-        parsed = datetime.fromisoformat(text)
+        parsed = parse_rfc3339(str(raw or ""))
     except ValueError:
         return datetime.min.replace(tzinfo=timezone.utc)
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
@@ -239,6 +235,14 @@ def _entry_of(log_fields: LogFields, id_fields: list[str], limits: EvidenceLimit
     return entry
 
 
+def _events(got: dict[str, Any], entry: Any, log_fields: LogFields) -> dict[str, Any]:
+    """search_timeline 對一個值撈回來的 {"hits", "total"} → 證據裡的一列：由舊到新的紀錄（帶等級）、出現的系統、有沒有被截掉。
+    時間線（批號／載具）與請求的日誌（trace id）都是這個樣子。"""
+    return {"events": [entry(d, with_level=True) for d in got["hits"]],
+            "systems": sorted({str(_dig(d, log_fields.service)) for d in got["hits"] if _dig(d, log_fields.service)}),
+            "truncated": got["total"] > len(got["hits"])}
+
+
 def _collect_trace_logs(evidence: dict[str, Any], incident: Incident, store: Any, id_fields: list[str],
                         start: datetime, end: datetime, limits: EvidenceLimits) -> None:
     """呼叫鏈 → 日誌：用每條呼叫鏈的 trace id 回頭撈「同一個請求」在各系統留下的日誌，不限等級、不限系統，由舊到新。
@@ -252,11 +256,8 @@ def _collect_trace_logs(evidence: dict[str, Any], incident: Incident, store: Any
         log.warning("事故 %s 撈不到呼叫鏈對應的日誌：%s", incident.uid, e)
         evidence["notes"].append(f"呼叫鏈對應的日誌撈取失敗：{e}")
         return
-    log_fields: LogFields = store.fields
-    entry = _entry_of(log_fields, id_fields, limits)
-    rows = [{"trace_id": trace_id, "events": [entry(d, with_level=True) for d in got["hits"]],
-             "systems": sorted({str(_dig(d, log_fields.service)) for d in got["hits"] if _dig(d, log_fields.service)}),
-             "truncated": got["total"] > len(got["hits"])}
+    entry = _entry_of(store.fields, id_fields, limits)
+    rows = [{"trace_id": trace_id, **_events(got, entry, store.fields)}
             for trace_id in ids for got in [lines.get(trace_id) or {"hits": [], "total": 0}] if got["hits"]]
     if rows:
         evidence["trace_logs"] = rows
@@ -350,10 +351,7 @@ def _collect_logs(evidence: dict[str, Any], incident: Incident, store: Any, id_f
         for value in values:
             got = lines.get(value) or {"hits": [], "total": 0}
             if got["hits"]:
-                evidence["timelines"].append({
-                    "key": field, "id": value, "events": [entry(d, with_level=True) for d in got["hits"]],
-                    "systems": sorted({str(_dig(d, log_fields.service)) for d in got["hits"] if _dig(d, log_fields.service)}),
-                    "truncated": got["total"] > len(got["hits"])})
+                evidence["timelines"].append({"key": field, "id": value, **_events(got, entry, log_fields)})
     seen = (str(_dig(d, limits.trace_id_field) or "") for d in found) if limits.trace_id_field else ()
     return list(dict.fromkeys(t for t in seen if t))
 
@@ -570,6 +568,17 @@ def summarize_trace(trace: dict[str, Any], trace_id: str, limits: EvidenceLimits
     return {"trace_id": trace_id, "spans": rows, "systems": sorted(systems), "truncated": len(spans) > len(rows)}
 
 
+def recent_error_traces(store: TraceStore, services: list[str], start: datetime, end: datetime, limit: int) -> list[dict[str, Any]]:
+    """這段時間這些系統有失敗的 Trace，離現在最近的在前（搜尋不保證先回最新的：多搜一些，自己排）。"""
+    return sorted(store.search_error_traces(services, start, end, limit), key=lambda t: t["start"], reverse=True)
+
+
+def chain_of(store: TraceStore, trace_id: str, trace: dict[str, Any] | None, limits: EvidenceLimits) -> dict[str, Any] | None:
+    """一條 Trace 壓成呼叫鏈（含訊息佇列的發送端）。搜尋結果只有編號的（Tempo）這時才取整條；取不到回 None。"""
+    trace = trace or store.get_trace(trace_id)
+    return summarize_trace(trace, trace_id, limits, senders_of(trace, store)) if trace else None
+
+
 def _collect_call_chains(evidence: dict[str, Any], incident: Incident, store: Any, start: datetime, end: datetime,
                          limits: EvidenceLimits, hinted_ids: list[str]) -> None:
     """先用錯誤日誌裡的 trace id 直接取（一定跟這次的錯誤有關，而且不用等它搜尋得到）；不夠才用搜尋補，挑離現在最近的幾條。
@@ -579,8 +588,7 @@ def _collect_call_chains(evidence: dict[str, Any], incident: Incident, store: An
     def add(trace_id: str, trace: dict[str, Any] | None = None) -> None:
         if trace_id and len(evidence["call_chains"]) < limits.max_traces \
                 and trace_id not in {c["trace_id"] for c in evidence["call_chains"]}:
-            trace = trace or store.get_trace(trace_id)
-            chain = summarize_trace(trace, trace_id, limits, senders_of(trace, store)) if trace else None
+            chain = chain_of(store, trace_id, trace, limits)
             if chain:
                 evidence["call_chains"].append(chain)
 
@@ -588,9 +596,7 @@ def _collect_call_chains(evidence: dict[str, Any], incident: Incident, store: An
         for trace_id in hinted_ids[:limits.max_traces * 2]:      # 有些 id 可能被取樣掉、取不回來，多試幾個
             add(trace_id)
         if len(evidence["call_chains"]) < limits.max_traces:
-            # 搜尋不保證先回最新的：多搜一些，自己挑離現在最近的幾條
-            found = store.search_error_traces(incident.services, start, end, max(TRACE_SEARCH_LIMIT, limits.max_traces))
-            for item in sorted(found, key=lambda t: t["start"], reverse=True):
+            for item in recent_error_traces(store, incident.services, start, end, max(TRACE_SEARCH_LIMIT, limits.max_traces)):
                 add(item["id"], item["trace"])
     except GrafanaError as e:
         log.warning("事故 %s 撈不到呼叫鏈：%s", incident.uid, e)

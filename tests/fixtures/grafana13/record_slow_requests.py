@@ -73,7 +73,7 @@ def stamp(offset_ms):
 LOGS = []
 for which in IDS:
     at, total = OFFSETS[which], DURATIONS[which]
-    LOGS.append((at + 1, "orders-api", "INFO", f"GET /orders/history carrier=FOUP0912 started", IDS[which]))
+    LOGS.append((at + 1, "orders-api", "INFO", "GET /orders/history carrier=FOUP0912 started", IDS[which]))
     if which == "slow":
         LOGS.append((at + total - 15, "orders-api", "WARN",
                      "slow query 4180ms: SELECT * FROM lot_history WHERE carrier_id=? (no index used, rows examined 2400000)", IDS[which]))

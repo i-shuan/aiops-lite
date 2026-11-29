@@ -36,7 +36,7 @@ from src import rca
 from src.grafana import Grafana
 from src.logs import Elasticsearch, LogFields, VictoriaLogs
 from src.grouping import Alert, converge
-from src.main import Settings
+from src.config import Settings
 
 
 UNPARSED_FIELDS = LogFields(service="kubernetes.container_name", level="")

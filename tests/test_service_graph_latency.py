@@ -23,7 +23,8 @@ from src import graph, promql
 from src.db import Database
 from src.grafana import Grafana
 from src.grouping import Alert, converge
-from src.main import Settings, relations_for
+from src.config import Settings
+from src.main import relations_for
 from tests.conftest import recorded_service_graph
 from tests.test_service_graph import replaying
 

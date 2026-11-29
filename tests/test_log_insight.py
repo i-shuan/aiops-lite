@@ -14,7 +14,7 @@ from src import rca
 from src.grafana import Grafana
 from src.logs import LogFields, VictoriaLogs
 from src.grouping import Alert, converge
-from src.main import ConfigError, Settings
+from src.config import ConfigError, Settings
 from tests.conftest import collect_evidence, SHIFT, log_row, recorded_rows, shifted
 
 T0 = datetime(2026, 11, 21, 2, 41, 10, tzinfo=timezone.utc)
