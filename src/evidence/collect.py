@@ -81,12 +81,9 @@ def _members(incident: Incident) -> list[dict[str, Any]]:
     return sorted(incident.signals.values(), key=lambda m: (m["starts_at"], m["title"], m["service"]))
 
 
-def relation(edge: Any) -> dict[str, Any]:
-    """證據裡的一條系統關係。(上游, 下游) 的 tuple 原樣轉；db.calls_touching 的列（caller 呼叫 callee）轉成
-    upstream＝被呼叫的、downstream＝呼叫的（被呼叫的出問題會影響呼叫它的），並帶上來源、最後看到的時間、這一輪的請求數與失敗數。"""
-    if not isinstance(edge, dict):
-        upstream, downstream = edge
-        return {"upstream": upstream, "downstream": downstream}
+def relation(edge: dict[str, Any]) -> dict[str, Any]:
+    """證據裡的一條系統關係。db.calls_touching 的列（caller 呼叫 callee）轉成 upstream＝被呼叫的、downstream＝呼叫的
+    （被呼叫的出問題會影響呼叫它的），並帶上來源、最後看到的時間、這一輪的請求數與失敗數。"""
     # 一般的呼叫：被呼叫的出問題會影響呼叫它的。經訊息佇列的反過來：送訊息的（或佇列）出問題，收的那一端才會受影響
     asynchronous = edge.get("kind") == "messaging"
     out = {"upstream": edge["caller"], "downstream": edge["callee"]} if asynchronous else {"upstream": edge["callee"], "downstream": edge["caller"]}
@@ -95,7 +92,7 @@ def relation(edge: Any) -> dict[str, Any]:
     return out
 
 
-def collect_evidence(incident: Incident, edges: list[Any], grafana: Grafana, *, logs: LogStore | None = None,
+def collect_evidence(incident: Incident, edges: list[dict[str, Any]], grafana: Grafana, *, logs: LogStore | None = None,
                      traces: TraceStore | None = None, id_fields: list[str], now: datetime, limits: EvidenceLimits = EvidenceLimits(),
                      metrics: MetricOptions = MetricOptions()) -> dict[str, Any]:
     """組證據：告警、關係邊、錯誤日誌與識別碼統計、關聯時間線、呼叫鏈、指標走勢。全部經 Grafana 的資料源代理。

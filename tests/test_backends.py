@@ -21,7 +21,7 @@ from src.logs import Elasticsearch, LogFields, VictoriaLogs
 from src.config import ConfigError, Settings
 from src.main import log_store, trace_store
 from src.traces import Tempo, VictoriaTraces, _from_otlp, _traceql_regex
-from tests.conftest import overview, FIXTURES, FakeGrafana, recorded, recorded_rows, recorded_trace
+from tests.conftest import relations, overview, FIXTURES, FakeGrafana, recorded, recorded_rows, recorded_trace
 from tests.test_main import rows, world  # noqa: F401（fixture）
 
 BASE = datetime(2026, 11, 21, 0, 36, 38, tzinfo=timezone.utc)   # 樣本錄製的基準時間
@@ -83,13 +83,9 @@ def test_every_log_query_gives_the_same_answer_from_both_sources():
     window = (BASE - timedelta(seconds=450), BASE - timedelta(seconds=390))
     assert [essence(r) for r in es("search_errors_window").search_errors(SERVICES, *window, 50)] == \
         [essence(r) for r in v.search_errors(SERVICES, *window, 50)]
-    kw = {"warn_levels": ("WARN", "WARNING"), "first_n": 2}
-    a, b = es("error_profile").error_profile(SERVICES, *HOUR, **kw), v.error_profile(SERVICES, *HOUR, **kw)
+    a, b = es("error_profile").error_profile(SERVICES, *HOUR, first_n=2), v.error_profile(SERVICES, *HOUR, first_n=2)
     assert {s: [essence(r) for r in docs] for s, docs in a["services"].items()} == \
-        {s: [essence(r) for r in docs] for s, docs in b["services"].items()} and a["warnings"] == b["warnings"] == []
-    warned = es("error_profile_warnings", "rec-count-no-errors").error_profile(SERVICES, *HOUR, warn_levels=("WARN", "WARNING"))
-    assert [essence(r) for r in warned["warnings"]] == [essence(r) for r in victoria("count-no-errors").error_profile(
-        SERVICES, *HOUR, warn_levels=("WARN", "WARNING"))["warnings"]]
+        {s: [essence(r) for r in docs] for s, docs in b["services"].items()}
     items = [("cim-eap", ["timeout", "waiting", "reply"], ("ERROR",)), ("cim-eap", ["equipment", "disconnected"], ("ERROR",)),
              ("mq-broker", ["consumer", "lag", "exceeded", "on", "queue", "lot.dispatch"], ("ERROR",)),
              ("amhs-mcs", ["no", "such", "words"], ("ERROR",))]
@@ -135,10 +131,10 @@ def test_the_whole_evidence_is_the_same_whichever_log_source_it_came_from():
     """同一張事故、同一批資料：經 Elasticsearch 收集到的整包證據，跟經 VictoriaLogs 的一樣（只差時間的小數寫法與來源名稱）。"""
     seen: list[str] = []
     store = es("collect_evidence", seen=seen)
-    from_es = gather.collect_evidence(incident(), EDGES, store.grafana, logs=store, id_fields=["eqp_id", "lot_id", "carrier_id"], now=BASE)
+    from_es = gather.collect_evidence(incident(), relations(EDGES), store.grafana, logs=store, id_fields=["eqp_id", "lot_id", "carrier_id"], now=BASE)
     assert seen == [x["request"]["body"] for x in ES["collect_evidence"]]   # 送出的五個請求跟錄製時一模一樣
     v = victoria()
-    from_victoria = gather.collect_evidence(incident(), EDGES, v.grafana, logs=v, id_fields=["eqp_id", "lot_id", "carrier_id"], now=BASE)
+    from_victoria = gather.collect_evidence(incident(), relations(EDGES), v.grafana, logs=v, id_fields=["eqp_id", "lot_id", "carrier_id"], now=BASE)
     same_time = lambda text: json.loads(json.dumps(text, ensure_ascii=False).replace(".000Z", "Z"))
     assert from_es.pop("log_source")["name"] == "Elasticsearch" and from_victoria.pop("log_source")["name"] == "VictoriaLogs"
     assert same_time(from_es) == same_time(from_victoria)
@@ -150,7 +146,7 @@ def test_the_whole_evidence_is_the_same_whichever_log_source_it_came_from():
 def test_zero_logs_hint_names_the_source_that_is_configured():
     store = es("count_logs_count-empty", "rec-count-empty")
     store.search_errors = lambda *a, **kw: []
-    ev = gather.collect_evidence(incident(), EDGES, store.grafana, logs=store, id_fields=["lot_id"], now=BASE)
+    ev = gather.collect_evidence(incident(), relations(EDGES), store.grafana, logs=store, id_fields=["lot_id"], now=BASE)
     text = report.overview_text(overview(ev))
     assert "一筆日誌都沒有：可能這段時間真的沒有輸出，也可能日誌沒有送進來" in text and "要確認的話檢查 logs.index，以及日誌有沒有在送進 Elasticsearch" in text
 

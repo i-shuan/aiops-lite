@@ -15,7 +15,7 @@ from src.grafana import Grafana, GrafanaError, LabelNames, parse_webhook
 from src.grouping import converge
 from src.config import ConfigError, Settings
 from src.logs import VictoriaLogs
-from tests.conftest import analyze, collect_evidence, webhook
+from tests.conftest import relations, analyze, collect_evidence, webhook
 
 T0 = datetime(2026, 11, 21, 2, 41, 10, tzinfo=timezone.utc)
 NOW = T0 + timedelta(seconds=64)
@@ -49,7 +49,7 @@ annotation: {max_rule_links: 2}
 retry_failed_round_seconds: 10
 rounds_retention_days: 30
 """
-PROMPT = '你是工廠 SRE。只輸出 JSON：{"summary": "...", "systems": [], "ids": []}'
+PROMPT = '你是工廠 SRE。只輸出 JSON：{"summary": "...", "chain": [], "systems": [], "ids": []}'
 
 
 def load(tmp_path, text):
@@ -149,8 +149,12 @@ def test_integers_written_as_whole_floats_are_accepted(tmp_path):
 
 def test_a_custom_prompt_must_keep_the_output_contract(tmp_path):
     (tmp_path / "bad.txt").write_text("你是 SRE，請用一句話回答。", encoding="utf-8")
-    with pytest.raises(ConfigError, match="summary.*systems.*ids"):
+    with pytest.raises(ConfigError, match="summary.*chain.*systems.*ids"):
         load(tmp_path, MINIMAL + "llm: {system_prompt_file: bad.txt}\n")
+    # 2026-11-29 起一定要有 chain：只寫舊格式欄位的提示詞（沒有 chain）啟動時報錯
+    (tmp_path / "old.txt").write_text('只輸出 JSON：{"summary": "...", "candidates": [], "systems": [], "ids": []}', encoding="utf-8")
+    with pytest.raises(ConfigError, match="chain"):
+        load(tmp_path, MINIMAL + "llm: {system_prompt_file: old.txt}\n")
     absolute = tmp_path / "abs.txt"
     absolute.write_text(PROMPT, encoding="utf-8")
     assert load(tmp_path, MINIMAL + f"llm: {{system_prompt_file: {absolute}}}\n").llm.system_prompt == PROMPT
@@ -189,7 +193,7 @@ def test_log_query_uses_the_configured_levels_size_and_padding(fake):
     g = Grafana("http://grafana.test", "t", transport=fake.transport)
     limits = gather.EvidenceLimits(max_hits=7, window_padding_minutes=30, error_levels=("E", "SEVERE"))
     inc = incident()
-    collect_evidence(inc, EDGES, g, logs_datasource_uid="vl", id_fields=["eqp_id"], now=NOW, limits=limits)
+    collect_evidence(inc, relations(EDGES), g, logs_datasource_uid="vl", id_fields=["eqp_id"], now=NOW, limits=limits)
     [sent] = [q for q in fake.log_queries if "sort by (_time) desc" in q["query"] and "limit 7" in q["query"]]   # 另一種同樣排序的查詢是「最後一筆錯誤」（limit 1）
     # 錯誤與警告同一次查詢：設定的錯誤等級在前，警告等級（預設值）接在後面
     assert sent["query"].endswith('"log.level":in("E","SEVERE","WARN","warn","Warn","WARNING","warning","Warning") | sort by (_time) desc | limit 7') and "ERROR" not in sent["query"]
@@ -200,18 +204,18 @@ def test_log_query_uses_the_configured_levels_size_and_padding(fake):
 def test_evidence_limits_control_how_much_the_llm_sees(fake):
     g = Grafana("http://grafana.test", "t", transport=fake.transport)
     limits = gather.EvidenceLimits(max_log_samples=2, max_message_chars=20, top_ids=1)
-    ev = collect_evidence(incident(), EDGES, g, logs_datasource_uid="vl", id_fields=["eqp_id", "lot_id"], now=NOW, limits=limits)
+    ev = collect_evidence(incident(), relations(EDGES), g, logs_datasource_uid="vl", id_fields=["eqp_id", "lot_id"], now=NOW, limits=limits)
     assert len(ev["error_logs"]) == 2
     assert all(len(l["message"]) <= 20 for l in ev["error_logs"])
     assert ev["id_counts"] == {"eqp_id": {"EQP-CVD-07": 3}, "lot_id": {"LOT24A0031": 2}}  # 統計看全部撈到的，不是只看樣本
-    none = collect_evidence(incident(), EDGES, g, logs_datasource_uid="vl", id_fields=["eqp_id"], now=NOW,
+    none = collect_evidence(incident(), relations(EDGES), g, logs_datasource_uid="vl", id_fields=["eqp_id"], now=NOW,
                                 limits=gather.EvidenceLimits(max_log_samples=0))
     assert none["error_logs"] == [] and none["id_counts"]["eqp_id"]["EQP-CVD-07"] == 3
 
 
 def evidence(fake):
     g = Grafana("http://grafana.test", "t", transport=fake.transport)
-    return collect_evidence(incident(), EDGES, g, logs_datasource_uid="vl", id_fields=["eqp_id", "lot_id", "carrier_id"], now=NOW)
+    return collect_evidence(incident(), relations(EDGES), g, logs_datasource_uid="vl", id_fields=["eqp_id", "lot_id", "carrier_id"], now=NOW)
 
 
 GOOD = {"summary": "源頭可能是 mq-broker，錯誤集中在 EQP-CVD-07", "systems": ["mq-broker"], "ids": ["EQP-CVD-07"]}

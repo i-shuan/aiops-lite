@@ -20,6 +20,12 @@ from src import evidence as gather
 from src import rca, report
 
 
+def relations(pairs: list[tuple[str, str]]) -> list[dict]:
+    """(上游, 下游) → 證據裡一條關係的來源列，跟 db.calls_touching 回的一樣：下游呼叫上游（caller 呼叫 callee）。
+    測試用 tuple 寫關係比較好讀；collect_evidence 只收這種列（手寫的 tuple 關係 2026-11-27 起移除）。"""
+    return [{"caller": downstream, "callee": upstream} for upstream, downstream in pairs]
+
+
 def overview(evidence: dict, log_fields=None, error_levels=None) -> dict:
     """report.overview，欄位名稱與錯誤等級沒給就用設定的預設值（logs.fields、logs.error_levels）。只給測試讀起來方便。"""
     from src.logs import ERROR_LEVELS, LogFields

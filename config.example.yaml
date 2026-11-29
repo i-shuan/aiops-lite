@@ -40,7 +40,7 @@ llm:                                     # 整段可以不寫：沒設 url 與 m
   # max_warn_patterns: 5                 # 最多給 LLM 看幾種警告（WARN）；0 = 不撈警告
   # max_summary_chars: 300               # LLM 摘要超過這個長度就截斷（註記第 2 行）
   # system_prompt_file: system_prompt.txt  # 自訂系統提示詞的檔案（相對路徑 = 相對於這份設定檔）；
-  #                                        # 必須保留「只輸出含 summary、systems、ids 的 JSON」，不然啟動時報錯
+  #                                        # 必須保留「只輸出含 summary、chain、systems、ids 的 JSON」，不然啟動時報錯
   # id_pattern: "[A-Za-z][A-Za-z0-9_.\\-]*\\d[A-Za-z0-9_.\\-]*"   # 幻覺檢查：摘要文字裡符合這個樣式的字必須在證據裡找得到。
   #                                        # 預設是「字母開頭、夾數字」；模型常寫 HTTP2 這類泛稱而被誤擋時，改成只認你們的編號格式，
   #                                        # 例如 "(EQP|LOT|FOUP)[-A-Z0-9]+"；設成 "" = 不檢查摘要文字（systems／ids 清單照樣檢查）

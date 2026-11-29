@@ -89,8 +89,7 @@ record("search_errors", lambda: factory.search_errors(SERVICES, START, END, 50))
 record("search_errors_size_2", lambda: factory.search_errors(SERVICES, START, END, 2))
 record("search_errors_window", lambda: factory.search_errors(SERVICES, BASE - timedelta(seconds=450), BASE - timedelta(seconds=390), 50))
 record("search_errors_unparsed", lambda: store("unparsed", K8S).search_errors(["cim-eap", "mq-broker"], START, END, 50))
-record("error_profile", lambda: factory.error_profile(SERVICES, START, END, warn_levels=("WARN", "WARNING"), first_n=2))
-record("error_profile_warnings", lambda: store("count-no-errors").error_profile(SERVICES, START, END, warn_levels=("WARN", "WARNING")))
+record("error_profile", lambda: factory.error_profile(SERVICES, START, END, first_n=2))
 record("count_phrases", lambda: factory.count_phrases(
     [("cim-eap", ["timeout", "waiting", "reply"], ("ERROR",)), ("cim-eap", ["equipment", "disconnected"], ("ERROR",)),
      ("mq-broker", ["consumer", "lag", "exceeded", "on", "queue", "lot.dispatch"], ("ERROR",)),
@@ -108,7 +107,7 @@ record("bad_field_type", lambda: Elasticsearch(grafana, uid, LogFields(time="mes
 alerts = [Alert(f"f{i}", "firing", f"r{i}", f"{s} 告警", s, "P2", BASE - timedelta(seconds=330 - i), None, {"A": 1})
           for i, s in enumerate(SERVICES)]
 [incident] = converge([], alerts, [], EDGES, now=BASE, close_after_seconds=300)
-record("collect_evidence", lambda: gather.collect_evidence(incident, EDGES, grafana, logs=factory, id_fields=["eqp_id", "lot_id", "carrier_id"],
+record("collect_evidence", lambda: gather.collect_evidence(incident, [{"caller": b, "callee": a} for a, b in EDGES], grafana, logs=factory, id_fields=["eqp_id", "lot_id", "carrier_id"],
                                                         now=BASE))
 (HERE / "elasticsearch.json").write_text(json.dumps({
     "versions": {"grafana": admin.get("/api/health").json()["version"], "elasticsearch": es.get("/").json()["version"]["number"]},

@@ -214,12 +214,9 @@ class Grounding:
 
 
 def _ungrounded_names(answer: dict[str, Any], summary: str, proof: Grounding) -> list[Any]:
-    """回答的 systems、source、ids 清單裡找不到憑據的名稱。"""
+    """回答的 systems、ids 清單裡找不到憑據的名稱。"""
     # systems 清單是模型自己列的「我提到了誰」。清單裡找不到憑據的名稱，只有當結論的句子真的提到它才算問題
     unknown = [s for s in answer.get("systems") or [] if not proof.has(s) and str(s).strip() and str(s).lower() in summary.lower()]
-    source = answer.get("source") or ""   # 舊格式（自訂提示詞可能還在用）：有填就必須有憑據
-    if source and not proof.has(source):
-        unknown.append(source)
     # ids：在識別碼統計裡，或原樣出現在送給模型的證據裡（跟摘要文字同一個標準）都算有憑據。
     # 只認統計會誤擋兩種真的有憑據的情況：日誌沒拆欄位、機台與批號只寫在訊息文字裡；以及有拆欄位但沒排進 top_ids 的。
     # 這是字串比對：編出來的 EQP-1 剛好是證據裡 EQP-10 的開頭時擋不到（摘要文字的檢查本來就有同樣的限制）。
@@ -228,12 +225,11 @@ def _ungrounded_names(answer: dict[str, Any], summary: str, proof: Grounding) ->
 
 
 def _planned_steps(answer: dict[str, Any]) -> list[tuple[str, Any]]:
-    """回答裡的因果鏈與別的解釋，照順序：[(role, item)]。
-    新格式：chain（由原因到現象）＋ alternatives。舊格式（自訂提示詞可能還在用）：candidates 的第一個當成鏈的唯一一步，其餘當成別的解釋。"""
+    """回答裡的因果鏈（chain，由原因到現象）與別的解釋（alternatives），照順序：[(role, item)]。
+    舊的格式（頂層 source、candidates 排行）2026-11-29 起不收：寫了也當成沒有。"""
     as_list = lambda value: value if isinstance(value, list) else []
-    legacy = as_list(answer.get("candidates"))
-    return ([("chain", item) for item in as_list(answer.get("chain"))[:MAX_CHAIN]] or [("chain", item) for item in legacy[:1]]) \
-        + [("alternative", item) for item in (as_list(answer.get("alternatives")) or legacy[1:])[:MAX_ALTERNATIVES]]
+    return [("chain", item) for item in as_list(answer.get("chain"))[:MAX_CHAIN]] \
+        + [("alternative", item) for item in as_list(answer.get("alternatives"))[:MAX_ALTERNATIVES]]
 
 
 def _graded_steps(planned: list[tuple[str, Any]], proof: Grounding, evidence: dict[str, Any], unknown: list[Any]) -> list[dict[str, Any]]:
@@ -241,7 +237,7 @@ def _graded_steps(planned: list[tuple[str, Any]], proof: Grounding, evidence: di
     其餘只拿掉那一個。鏈照模型給的因果順序，不重排；別的解釋照等級排（穩定排序）。"""
     candidates: list[dict[str, Any]] = []
     for rank, (role, item) in enumerate(planned):
-        name = str((item.get("system") or item.get("source") or "") if isinstance(item, dict) else "").strip()
+        name = str(item.get("system") or "" if isinstance(item, dict) else "").strip()
         if not name:
             raise ValueError("chain／alternatives 的每一項都要有 system")
         if not proof.has(name):
@@ -251,7 +247,7 @@ def _graded_steps(planned: list[tuple[str, Any]], proof: Grounding, evidence: di
         # 模型自己說這一步是推測的（證據沒有直接寫）：不管那個系統有多少證據，這一步就是推測
         inferred = str(item.get("kind") or "").strip().lower() == "inference"
         candidates.append({"source": name, "role": role, "grade": "inference" if inferred else evidence_grade(name, evidence),
-                           "reason": " ".join(str(item.get("what") or item.get("reason") or "").split())})
+                           "reason": " ".join(str(item.get("what") or "").split())})
     return [c for c in candidates if c["role"] == "chain"] + sorted((c for c in candidates if c["role"] == "alternative"),
                                                                    key=lambda c: GRADES.index(c["grade"]))
 

@@ -24,7 +24,7 @@ def at(times: list[int], service: str, level: str, message: str, **fields):
 SCENARIOS = [
     {
         "name": "s01_disk_full_chain", "about": "上游 broker 磁碟滿，一路影響下游（基本題）",
-        "edges": [("mq-broker", "cim-eap"), ("cim-eap", "amhs-mcs")],
+        "edges": [{"caller": "cim-eap", "callee": "mq-broker"}, {"caller": "amhs-mcs", "callee": "cim-eap"}],
         "alerts": [("mq-broker", "MQ queue depth", "P1", 170), ("cim-eap", "CIM T3 timeout", "P2", 140), ("amhs-mcs", "AMHS transfer duration", "P2", 100)],
         "logs": at([175, 165], "mq-broker", "ERROR", "disk usage 9{n}% on /data, producers blocked")
                 + at([150], "mq-broker", "FATAL", "cannot append to queue eap.events: no space left on device")
@@ -34,7 +34,7 @@ SCENARIOS = [
     },
     {
         "name": "s02_noise_hides_real_error", "about": "上游一直在噴常態錯誤，真正的新錯誤在下游，而且比較早、被洗掉",
-        "edges": [("cim-eap", "amhs-mcs")],
+        "edges": [{"caller": "amhs-mcs", "callee": "cim-eap"}],
         "alerts": [("cim-eap", "CIM error log rate", "P2", 150), ("amhs-mcs", "AMHS transfer aborted", "P1", 140)],
         "logs": every(3, "cim-eap", "ERROR", "heartbeat to MES retry failed attempt={n}")
                 + at([420, 410, 400, 390], "amhs-mcs", "ERROR", "PLC connection lost on STK01 (10.3.2.15:502), transfers halted"),
@@ -58,7 +58,7 @@ SCENARIOS = [
     },
     {
         "name": "s05_middle_fails_first", "about": "中間的系統先出錯，上游後來才大量報錯，把早期的錯誤洗掉",
-        "edges": [("mq-broker", "cim-eap"), ("cim-eap", "amhs-mcs")],
+        "edges": [{"caller": "cim-eap", "callee": "mq-broker"}, {"caller": "amhs-mcs", "callee": "cim-eap"}],
         "alerts": [("cim-eap", "CIM processing stalled", "P2", 170), ("amhs-mcs", "AMHS transfer duration", "P2", 160), ("mq-broker", "MQ queue depth", "P1", 150)],
         "logs": at([520, 510, 500], "cim-eap", "ERROR", "worker pool stalled: 0 of 16 workers responding")
                 + at([430, 420], "amhs-mcs", "ERROR", "no dispatch command received in 60s, transfer aborted")
@@ -76,7 +76,7 @@ SCENARIOS = [
     },
     {
         "name": "s07_shared_equipment_unparsed", "about": "日誌沒拆欄位，兩個系統的訊息都提到同一台機台",
-        "edges": [("cim-eap", "amhs-mcs")],
+        "edges": [{"caller": "amhs-mcs", "callee": "cim-eap"}],
         "alerts": [("cim-eap", "CIM T3 timeout", "P2", 150), ("amhs-mcs", "AMHS transfer aborted", "P2", 130)],
         "logs": at([200, 185, 170, 160, 150, 140], "cim-eap", "ERROR", "HSMS T3 timeout eqp=EQP-CVD-07 stream=6 function=11")
                 + at([135, 125, 115, 105], "amhs-mcs", "ERROR", "transfer aborted: destination EQP-CVD-07 load port not ready")
@@ -85,7 +85,7 @@ SCENARIOS = [
     },
     {
         "name": "s08_only_chronic_noise", "about": "兩個系統告警，日誌裡只有一直都在的常態錯誤：正確答案是還無法判定",
-        "edges": [("registry-sync", "svc-b")],
+        "edges": [{"caller": "svc-b", "callee": "registry-sync"}],
         "alerts": [("registry-sync", "Registry sync error log rate", "P3", 150), ("svc-b", "svc-b latency p95", "P2", 140)],
         "logs": every(6, "registry-sync", "ERROR", "heartbeat to registry retry failed attempt={n}")
                 + every(60, "svc-b", "INFO", "request batch {n} served"),
@@ -93,7 +93,7 @@ SCENARIOS = [
     },
     {
         "name": "s09_dependency_without_alert", "about": "只有一個系統告警，它的日誌指出是沒有告警的相依服務連不上",
-        "edges": [("redis-cache", "order-api")],
+        "edges": [{"caller": "order-api", "callee": "redis-cache"}],
         "alerts": [("order-api", "Order API 5xx rate", "P1", 150)],
         "logs": every(12, "order-api", "ERROR", "cache lookup {n} failed: connection refused redis-cache:6379", start=200),
         "source": "redis-cache", "any": ["redis-cache"],
@@ -120,7 +120,7 @@ SCENARIOS = [
     },
     {
         "name": "s10_upstream_is_innocent", "about": "上游有告警但只有常態錯誤，新錯誤在下游自己（設定檔壞了）",
-        "edges": [("mq-broker", "cim-eap")],
+        "edges": [{"caller": "cim-eap", "callee": "mq-broker"}],
         "alerts": [("mq-broker", "MQ error log rate", "P3", 160), ("cim-eap", "CIM recipe failures", "P1", 150)],
         "logs": every(8, "mq-broker", "ERROR", "slow consumer on queue audit.log, lag {n}")
                 + at([230], "cim-eap", "ERROR", "config parse error at line 42 after reload (recipe-map v2.3.1)")
@@ -143,7 +143,7 @@ HELD_OUT = [
     },
     {
         "name": "h02_database_deadlock_under_spam", "about": "最下游的資料庫先出事、筆數很少；上面兩層後來大量報錯",
-        "edges": [("inventory-db", "order-api"), ("order-api", "api-gw")],
+        "edges": [{"caller": "order-api", "callee": "inventory-db"}, {"caller": "api-gw", "callee": "order-api"}],
         "alerts": [("api-gw", "Gateway 504 rate", "P1", 150), ("order-api", "Order API latency", "P2", 170), ("inventory-db", "DB aborted transactions", "P2", 180)],
         "logs": at([560, 540], "inventory-db", "WARN", "replication lag {n}5s on replica-2")
                 + at([500, 480, 470], "inventory-db", "ERROR", "deadlock detected, transaction aborted (table stock_ledger)")
@@ -153,7 +153,7 @@ HELD_OUT = [
     },
     {
         "name": "h03_nothing_new_on_either_side", "about": "兩個系統都只有平常就有的錯誤：正確答案是還無法判定",
-        "edges": [("billing-api", "report-job")],
+        "edges": [{"caller": "report-job", "callee": "billing-api"}],
         "alerts": [("billing-api", "Billing error log rate", "P3", 150), ("report-job", "Report job duration", "P2", 140)],
         "logs": every(20, "billing-api", "ERROR", "currency table refresh skipped, attempt {n}")
                 + every(45, "report-job", "ERROR", "optional column note_{n} missing, using default"),
@@ -161,7 +161,7 @@ HELD_OUT = [
     },
     {
         "name": "h04_existing_error_becomes_frequent", "about": "不是新錯誤，而是原本偶爾出現的錯誤暴增；另一個系統只有固定頻率的雜訊",
-        "edges": [("scheduler", "worker-pool")],
+        "edges": [{"caller": "worker-pool", "callee": "scheduler"}],
         "alerts": [("scheduler", "Scheduler error log rate", "P3", 150), ("worker-pool", "Worker dropped jobs", "P1", 160)],
         "logs": every(12, "scheduler", "ERROR", "cron drift detected: {n} ms behind")
                 + every(300, "worker-pool", "ERROR", "retry queue full, dropping job {n}", stop=320)
@@ -171,7 +171,7 @@ HELD_OUT = [
     {
         "name": "h05_unparsed_container_logs", "about": "現場那種沒拆欄位的容器日誌：等級只在訊息文字裡，INFO 的訊息也會提到 error 這個詞",
         "unparsed": True,
-        "edges": [("mq-broker", "cim-eap"), ("cim-eap", "amhs-mcs")],
+        "edges": [{"caller": "cim-eap", "callee": "mq-broker"}, {"caller": "amhs-mcs", "callee": "cim-eap"}],
         "alerts": [("mq-broker", "MQ queue depth", "P1", 170), ("cim-eap", "CIM T3 timeout", "P2", 140), ("amhs-mcs", "AMHS transfer duration", "P2", 100)],
         "logs": every(20, "amhs-mcs", "INFO", "health probe {n}: 0 errors")
                 + every(30, "cim-eap", "INFO", "recovered after error on retry {n}, continuing")
@@ -183,14 +183,14 @@ HELD_OUT = [
     },
     {
         "name": "h06_timeout_names_the_dependency", "about": "只有呼叫端告警，它的日誌寫等不到另一個服務（逾時，不是連線被拒）",
-        "edges": [("risk-engine", "payment-api")],
+        "edges": [{"caller": "payment-api", "callee": "risk-engine"}],
         "alerts": [("payment-api", "Payment API latency p95", "P1", 150)],
         "logs": every(7, "payment-api", "ERROR", "payment {n} rejected: timeout after 3000ms calling risk-engine /score", start=240),
         "source": "risk-engine", "any": ["risk-engine"],
     },
     {   # 2026-11-26 補的：放寬幻覺檢查之後才寫、才第一次跑。h01 從這一輪起不算乾淨的留出案例（見 README.md 第 12 節）
         "name": "h07_unlisted_storage_backend", "about": "告警的系統寫不進一個沒有告警、沒有關係邊的儲存元件（換一種說法、名稱帶數字）",
-        "edges": [("report-job", "bi-portal")],
+        "edges": [{"caller": "bi-portal", "callee": "report-job"}],
         "alerts": [("report-job", "Report job failures", "P2", 150), ("bi-portal", "Portal stale data", "P3", 120)],
         "logs": every(18, "report-job", "ERROR", "export {n} aborted: PUT to s3-archive-02 bucket reports failed with 507 Insufficient Storage", start=250)
                 + every(40, "bi-portal", "WARN", "dashboard {n} shows data older than 30m", start=200),

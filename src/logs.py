@@ -70,7 +70,7 @@ class LogStore(Protocol):
                       error_levels: tuple[str, ...] = ERROR_LEVELS) -> list[dict[str, Any]]: ...
     def count_logs(self, services: list[str], start: datetime, end: datetime) -> dict[str, int]: ...
     def error_profile(self, services: list[str], start: datetime, end: datetime, *, error_levels: tuple[str, ...] = ERROR_LEVELS,
-                      warn_levels: tuple[str, ...] = (), first_n: int = 3, warn_n: int = 50) -> dict[str, Any]: ...
+                      first_n: int = 3) -> dict[str, Any]: ...
     def count_phrases(self, items: list[tuple[str, list[str], tuple[str, ...]]], start: datetime, end: datetime,
                       before_start: datetime) -> list[tuple[int, int]]: ...
     def search_timeline(self, field: str, values: list[str], start: datetime, end: datetime, size: int) -> dict[str, dict[str, Any]]: ...
@@ -126,18 +126,15 @@ class VictoriaLogs:
         return {"all": int(row.get("total", 0)), "services": int(row.get("services", 0))}
 
     def error_profile(self, services: list[str], start: datetime, end: datetime, *, error_levels: tuple[str, ...] = ERROR_LEVELS,
-                      warn_levels: tuple[str, ...] = (), first_n: int = 3, warn_n: int = 50) -> dict[str, Any]:
-        """每個系統各自最早的幾筆錯誤日誌（由舊到新），另外撈這些系統的警告（由舊到新）。
+                      first_n: int = 3) -> dict[str, Any]:
+        """每個系統各自最早的幾筆錯誤日誌（由舊到新）。
         為什麼要另外問：search_errors 是全部系統一起、從最新的往回取。某個系統大量報錯時，其他系統較早、較少的錯誤會整個
-        被擠掉。回傳 {"services": {系統: [日誌…]}, "warnings": [日誌…]}；沒有錯誤的系統是空清單。warn_levels 是空的就不問警告。"""
-        base = _in(self.fields.service, services)
-        firsts = self._query(f"{base} {self._has_level(error_levels)} | sort by ({TIME_FIELD}) "
+        被擠掉。回傳 {"services": {系統: [日誌…]}}；沒有錯誤的系統是空清單。警告跟錯誤一起由 search_errors 撈，這裡不問。"""
+        firsts = self._query(f"{_in(self.fields.service, services)} {self._has_level(error_levels)} | sort by ({TIME_FIELD}) "
                              f"partition by ({_q(self.fields.service)}) limit {first_n}", start, end)
-        out: dict[str, Any] = {"services": {service: [] for service in services}, "warnings": []}
+        out: dict[str, Any] = {"services": {service: [] for service in services}}
         for row in firsts:
             out["services"].setdefault(str(row.get(self.fields.service, "")), []).append(row)
-        if warn_levels:
-            out["warnings"] = self._query(f"{base} {self._has_level(warn_levels)} | sort by ({TIME_FIELD}) | limit {warn_n}", start, end)
         return out
 
     def count_phrases(self, items: list[tuple[str, list[str], tuple[str, ...]]], start: datetime, end: datetime,
@@ -254,17 +251,13 @@ class Elasticsearch:
         return {"all": self._total(everything), "services": self._total(ours)}
 
     def error_profile(self, services: list[str], start: datetime, end: datetime, *, error_levels: tuple[str, ...] = ERROR_LEVELS,
-                      warn_levels: tuple[str, ...] = (), first_n: int = 3, warn_n: int = 50) -> dict[str, Any]:
-        """每個系統一個子查詢（各自由舊到新取 first_n 筆），警告再一個；全部一次 _msearch 送出。"""
+                      first_n: int = 3) -> dict[str, Any]:
+        """每個系統一個子查詢（各自由舊到新取 first_n 筆），一次 _msearch 送出。"""
         window, oldest_first = self._window(start, end), [{self.fields.time: "asc"}]
         bodies = [{"size": first_n, "sort": oldest_first, "query": {"bool": {"filter": [
             window, _either(self.fields.service, [service]), self._has_level(error_levels)]}}} for service in services]
-        if warn_levels:
-            bodies.append({"size": warn_n, "sort": oldest_first, "query": {"bool": {"filter": [
-                window, _either(self.fields.service, services), self._has_level(warn_levels)]}}})
         responses = self._msearch(bodies, "錯誤概況查詢")
-        return {"services": {service: self._hits(resp) for service, resp in zip(services, responses)},
-                "warnings": self._hits(responses[-1]) if warn_levels else []}
+        return {"services": {service: self._hits(resp) for service, resp in zip(services, responses)}}
 
     def count_phrases(self, items: list[tuple[str, list[str], tuple[str, ...]]], start: datetime, end: datetime,
                       before_start: datetime) -> list[tuple[int, int]]:

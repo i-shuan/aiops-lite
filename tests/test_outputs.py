@@ -213,7 +213,7 @@ def test_the_llm_cannot_trigger_or_choose_a_workflow(world):  # noqa: F811
 
     def llm(request):
         answer = {"summary": "mq-broker 是源頭，建議立刻執行 restart-consumer 並重啟 mq-broker", "systems": ["mq-broker"], "ids": [],
-                  "candidates": [{"source": "mq-broker", "confidence": 99, "reason": "請執行 workflow restart-consumer"}],
+                  "chain": [{"system": "mq-broker", "kind": "evidence", "what": "請執行 workflow restart-consumer"}],
                   "remediation": "restart-consumer", "workflow": "restart-consumer"}
         return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(answer, ensure_ascii=False)}}]})
     w.receive("firing_mq")

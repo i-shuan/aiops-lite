@@ -113,15 +113,11 @@ def test_every_log_query_reads_the_recorded_victorialogs_answer():
         assert [form(r) for r in seen] == [x["request"]["form"] for x in recorded_logs[name]], name
         return result
 
-    profile = call("error_profile", "error_profile", SERVICES, *HOUR, warn_levels=("WARN", "WARNING"), first_n=2,
-                   extra_filter='{dataset="factory"}')
+    profile = call("error_profile", "error_profile", SERVICES, *HOUR, first_n=2, extra_filter='{dataset="factory"}')
     assert {s: [d["_msg"] for d in docs] for s, docs in profile["services"].items()} == {
         "mq-broker": ["consumer lag exceeded on queue lot.dispatch"], "amhs-mcs": ["transfer job aborted: destination port occupied"],
         "cim-eap": ["T3 timeout waiting S6F12 reply", "T3 timeout waiting S2F42 reply"]}   # 每個系統各自最早的兩筆
-    assert profile["warnings"] == []
-    warned = call("error_profile_warnings", "error_profile", SERVICES, *HOUR, warn_levels=("WARN", "WARNING"),
-                  extra_filter='{dataset="count-no-errors"}')
-    assert [d["_msg"] for d in warned["warnings"]] == ["stocker STK01 port P3 slow to respond", "connection pool usage 92% (184/200)"]
+    assert set(profile) == {"services"}   # 警告跟錯誤一起由 search_errors 撈（2026-11-27 起），這裡不另外問
     counts = call("count_phrases", "count_phrases", [
         ("cim-eap", ["timeout", "waiting", "reply"], ("ERROR",)), ("cim-eap", ["equipment", "disconnected"], ("ERROR",)),
         ("mq-broker", ["consumer", "lag", "exceeded", "on", "queue", "lot.dispatch"], ("ERROR",)),
@@ -176,7 +172,7 @@ def test_fake_logs_answer_like_the_real_one():
             order = (lambda items: sorted(items, key=json.dumps)) if "stats by" in rec["request"]["form"]["query"] else list
             assert order(rows(got.text)) == order(rows(rec["response"])), name
             checked += 1
-    assert checked >= 20
+    assert checked >= 19   # 防呆：真的比到了。2026-11-29 起少錄兩條警告查詢（error_profile 不再撈警告），21 → 19
 
 
 def test_traces_come_from_the_jaeger_proxy():

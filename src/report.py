@@ -96,13 +96,13 @@ def evidence_facts(incident: Incident, evidence: dict[str, Any]) -> list[str]:
 
 
 def collected_facts(evidence: dict[str, Any]) -> list[str]:
-    """evidence_facts 在「・告警：」那一行之後的幾行：錯誤種類（事故前沒出現過的排前面，再照事故期間的筆數）；
+    """evidence_facts 在「・告警：」那一行之後的幾行：錯誤種類（照事故期間的筆數由多到少；「新出現」只是標示，不影響順序）；
     最後一行是呼叫鏈最底層的失敗點。告警那一行不在這裡：它跟著事故現在的成員走，排版時（notes）才產生。"""
     clip = lambda text: " ".join(str(text).split())[:FACT_CHARS]
     lines: list[str] = []
     chain = next((sp for c in evidence.get("call_chains") or [] for sp in c["spans"] if sp.get("origin")), None)
     room = MAX_FACT_LINES - 1 - (1 if chain else 0)   # 告警那一行佔一行
-    patterns = sorted(evidence.get("error_patterns") or [], key=lambda r: (not r.get("new", False), -r.get("during", 0)))
+    patterns = sorted(evidence.get("error_patterns") or [], key=lambda r: -r.get("during", 0))   # 筆數一樣的照原本的順序
     for r in patterns[:room]:
         if "during" not in r:
             lines.append(f"・{r['system']}：{clip(r['example'])}")

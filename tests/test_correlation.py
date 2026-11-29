@@ -15,7 +15,7 @@ from src.grafana import Grafana, parse_webhook
 from src.logs import LogFields
 from src.grouping import Alert, converge
 from src.config import ConfigError, Settings
-from tests.conftest import analyze, collect_evidence, SHIFT, log_row, recorded_rows, recorded_trace, shifted, victoria, webhook
+from tests.conftest import relations, analyze, collect_evidence, SHIFT, log_row, recorded_rows, recorded_trace, shifted, victoria, webhook
 
 T0 = datetime(2026, 11, 21, 2, 41, 10, tzinfo=timezone.utc)
 NOW = T0 + timedelta(seconds=64)
@@ -36,7 +36,7 @@ def incident(*services):
 
 def collect(fake, inc=None, *, logs="vl", traces="", limits=gather.EvidenceLimits(), **kw):
     g = Grafana("http://grafana.test", "t", transport=fake.transport)
-    return collect_evidence(inc or incident(), EDGES, g, logs_datasource_uid=logs, id_fields=["eqp_id", "lot_id", "carrier_id"],
+    return collect_evidence(inc or incident(), relations(EDGES), g, logs_datasource_uid=logs, id_fields=["eqp_id", "lot_id", "carrier_id"],
                                 now=NOW, limits=limits, traces_datasource_uid=traces, **kw)
 
 

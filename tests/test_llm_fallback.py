@@ -44,7 +44,9 @@ def test_when_the_llm_is_down_the_evidence_is_listed_under_an_honest_label(world
     assert not inc["analyzed"] and not inc["candidates"] and inc["llm_failures"] == 1
 
 
-def test_errors_that_were_already_there_come_after_the_new_ones_and_the_chain_gets_the_last_line(world):  # noqa: F811
+def test_errors_are_listed_by_how_often_they_happened_and_the_chain_gets_the_last_line(world):  # noqa: F811
+    """[未經分析] 底下列的錯誤種類照事故期間的筆數由多到少排（2026-11-29 起；之前是「新出現」的排前面）。
+    「新出現」只是事實的標示，不影響順序：沒有經過模型的那幾行不排名。"""
     w = world
     start = T0 - timedelta(minutes=10)
     w.fake.logs += [log_row(start - timedelta(minutes=5, seconds=n), "mq-broker", "ERROR", "consumer lag exceeded on queue lot.dispatch")
@@ -60,7 +62,8 @@ def test_errors_that_were_already_there_come_after_the_new_ones_and_the_chain_ge
     assert facts[-1] == "・呼叫鏈停在：cim-eap → mes-db，connection refused: mes-db:5432"
     old = next(f for f in facts if "consumer lag" in f)
     assert old == "・mq-broker：consumer lag exceeded on queue lot.dispatch（事故期間 1 筆，事故前 4 筆）"   # 不是新出現的：不標，照實寫筆數
-    assert facts.index(old) > max(i for i, f in enumerate(facts) if "新出現" in f)
+    during = [int(f.split("（事故期間 ")[1].split(" 筆")[0]) for f in facts if "（事故期間 " in f]
+    assert during == sorted(during, reverse=True) and len(during) >= 2      # 筆數由多到少，跟新不新無關
 
 
 def test_a_rejected_answer_says_so_and_the_wait_follows_the_backoff(world):  # noqa: F811

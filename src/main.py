@@ -214,10 +214,9 @@ def process(settings: Settings, *, now: datetime | None = None, grafana_transpor
 def _wait_out(inc: grouping.Incident, now: datetime) -> None:
     """退避中：不查日誌、不打 LLM。摘要退回原始版本，但成員變了要跟著更新（誠實：沒有分析過）。
     註記上直接列的那幾行證據是上次收集的，照舊；只有第一行（哪些告警響了）跟著現在的成員更新。"""
-    # 上次是 LLM 失敗（failure_kind 有值）：第 2 行是失敗的說明，底下列證據；否則是原始摘要。
-    # 已知：這裡一律寫「連不上」，就算上次是「回答沒有通過檢查」（照原本的行為，之後另外修）
+    # 上次是 LLM 失敗（failure_kind 有值）：第 2 行照上次的失敗種類（連不上／回答沒通過檢查）說明，底下列證據；否則是原始摘要
     wait = int((inc.llm_next_try - now).total_seconds())
-    kind = "unreachable" if inc.failure_kind else ""
+    kind = inc.failure_kind
     raw = report.failure_line(kind, inc.llm_failures, wait) if kind else f"[未經分析] {report.raw_summary(inc)}"
     # 剩幾分鐘每一輪都在變：失敗的說明只比是哪一種失敗，那個數字不同不算內容變了
     stable = lambda failure, text: ("failure", failure) if failure else ("text", text)
