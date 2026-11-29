@@ -22,7 +22,7 @@ from datetime import datetime
 from typing import Any
 
 from src import promql
-from src.grafana import Grafana, GrafanaError
+from src.grafana import DatasourceProxy, Grafana, GrafanaError
 from src.promql import MAX_RANGE_MINUTES, Window
 
 log = logging.getLogger("aiops_lite.graph")
@@ -39,6 +39,12 @@ MIN_NAME_CHARS = 3        # 用名稱比對日誌文字時，名稱至少要這�
 # 一條邊在這段時間的數字（latency() 算的）。查詢層算、裁切層照搬、證據層原樣交給 LLM：三個地方用同一份清單
 EDGE_FIELDS = ("rps", "rps_baseline", "error_rate_pct", "error_rate_baseline_pct", "p95_ms", "p95_baseline_ms", "p95_ratio",
                "avg_ms", "avg_baseline_ms", "avg_ratio", "latency_from")
+
+
+# 一條 service graph 的邊（service_graph()、dependencies() 回傳的每一項）：
+#   {"caller", "callee", "requests", "failed", "kind"} ＋ 有延遲的話 EDGE_FIELDS 裡的欄位
+#   requests／failed 是 None＝這個來源沒有次數（VictoriaTraces）；kind 是 database／messaging／空字串
+# 要接另一種 service graph（例如之後的 Instana 的服務相依圖）：寫一個回傳同一種邊的函式，在 read_service_graph 加一個選項。
 
 
 # ── 查詢與算術 ──
@@ -140,7 +146,7 @@ def dependencies(grafana: Grafana, datasource_uid: str, start: datetime, end: da
     """VictoriaTraces 的 service graph（Jaeger 相容的 /api/dependencies）：[{"caller", "callee", "requests": None, "failed": None, "kind": ""}]。
     它只告訴我們誰呼叫誰：沒有失敗數；callCount 會重複計算（實測 v0.5.0，6 條 Trace 回報 108 次），所以不用；
     沒埋點的對象（只出現在 peer.service 的資料庫）不會在上面。沒開 -servicegraph.enableTask 的話回空的。"""
-    raw = grafana.request("GET", f"/api/datasources/proxy/uid/{datasource_uid}/api/dependencies", params={
+    raw = DatasourceProxy(grafana, datasource_uid).request("GET", "/api/dependencies", params={
         "endTs": int(end.timestamp() * 1000), "lookback": min(MAX_RANGE_MINUTES * 60_000, max(60_000, int((end - start).total_seconds() * 1000)))})
     data = raw.get("data") if isinstance(raw, dict) else None
     if not isinstance(data, list):
