@@ -32,7 +32,6 @@ llm:
   max_log_samples: 5
   max_message_chars: 120
   top_ids: 3
-  max_summary_chars: 80
   system_prompt_file: prompt.txt
   id_pattern: "EQP-[A-Z]+-[0-9]+"
   max_timeline_ids: 4
@@ -79,7 +78,7 @@ def test_every_optional_setting_is_read_from_the_file(tmp_path):
     s = load(tmp_path, ALL_OPTIONAL)
     assert (s.grafana_timeout_seconds, s.grafana_retries, s.grafana_retry_backoff_seconds) == (10.0, 4, 1.5)
     assert (s.webhook_host, s.webhook_max_body_bytes) == ("127.0.0.1", 2000000)
-    assert (s.llm.timeout_seconds, s.llm.max_summary_chars, s.llm.id_pattern) == (180.0, 80, "EQP-[A-Z]+-[0-9]+")
+    assert (s.llm.timeout_seconds, s.llm.id_pattern) == (180.0, "EQP-[A-Z]+-[0-9]+")
     assert s.llm.system_prompt == PROMPT
     e = s.evidence
     assert (e.max_log_samples, e.max_message_chars, e.top_ids) == (5, 120, 3)
@@ -96,7 +95,7 @@ def test_without_the_optional_settings_everything_keeps_its_old_value(tmp_path):
     s = load(tmp_path, MINIMAL)
     assert (s.grafana_timeout_seconds, s.grafana_retries, s.grafana_retry_backoff_seconds) == (30.0, 2, 0.5)
     assert (s.webhook_host, s.webhook_max_body_bytes) == ("0.0.0.0", 1_000_000)
-    assert (s.llm.timeout_seconds, s.llm.temperature, s.llm.max_summary_chars, s.llm.system_prompt) == (60.0, None, 300, "")
+    assert (s.llm.timeout_seconds, s.llm.temperature, s.llm.system_prompt) == (60.0, None, "")
     assert s.llm.id_pattern == rca.DEFAULT_ID_PATTERN
     e = s.evidence
     assert (e.max_hits, e.window_padding_minutes, e.max_log_samples, e.max_message_chars, e.top_ids) == (100, 10, 20, 300, 10)
@@ -117,7 +116,7 @@ def test_without_the_optional_settings_everything_keeps_its_old_value(tmp_path):
     (MINIMAL + "llm: {max_log_samples: -1}", "llm.max_log_samples"),
     (MINIMAL + "llm: {max_message_chars: 5}", "llm.max_message_chars"),
     (MINIMAL + "llm: {top_ids: 0}", "llm.top_ids"),
-    (MINIMAL + "llm: {max_summary_chars: 3}", "llm.max_summary_chars"),
+    (MINIMAL + "llm: {max_summary_chars: 300}", "不認得的設定"),   # 2026-11-29 拿掉了：舊的設定檔寫著它，啟動時要報出來
     (MINIMAL + "llm: {id_pattern: '[A-'}", "llm.id_pattern"),
     (MINIMAL + "llm: {system_prompt_file: nowhere.txt}", "不存在"),
     (MINIMAL + "llm: {system_prompt: hi}", "不認得的設定"),
@@ -163,7 +162,7 @@ def test_a_custom_prompt_must_keep_the_output_contract(tmp_path):
 def test_every_optional_setting_is_documented_in_the_example_file():
     text = (ROOT / "config.example.yaml").read_text(encoding="utf-8")
     for key in ("timeout_seconds", "retries", "retry_backoff_seconds", "host", "max_body_bytes", "max_log_samples",
-                "max_message_chars", "top_ids", "max_summary_chars", "system_prompt_file",
+                "max_message_chars", "top_ids", "system_prompt_file",
                 "id_pattern", "error_levels", "logs:", "extra_filter", "max_hits", "window_padding_minutes", "labels:",
                 "default_severity", "stuck_seconds", "max_rule_links", "retry_failed_round_seconds",
                 "rounds_retention_days", "temperature", "timeline_fields", "max_timeline_ids",
@@ -251,11 +250,11 @@ def test_generic_terms_with_digits_are_rejected_by_default_and_the_check_can_be_
     assert not analyze(incident(), ev, transport=llm_returning(invented)[0], options=off, **LLM)[1]
 
 
-def test_summary_is_cut_at_the_configured_length(fake):
+def test_a_long_summary_is_never_cut(fake):
+    """2026-11-29 起不截斷（使用者決定）：攔腰切斷的句子會被當成故障。長度只靠提示詞要求（150～200 字內）。"""
     long = {"summary": "源頭可能是 mq-broker。" + "很長的說明" * 100, "systems": ["mq-broker"], "ids": []}
-    line, analyzed, _ = analyze(incident(), evidence(fake), transport=llm_returning(long)[0],
-                                    options=rca.LlmOptions(max_summary_chars=40), **LLM)
-    assert analyzed and len(line) == len("[LLM 推論] ") + 40
+    line, analyzed, _ = analyze(incident(), evidence(fake), transport=llm_returning(long)[0], **LLM)
+    assert analyzed and line == "[LLM 推論] " + long["summary"]
 
 
 def test_grafana_retries_backoff_and_timeout_are_configurable(monkeypatch):

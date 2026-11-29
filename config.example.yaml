@@ -38,7 +38,6 @@ llm:                                     # 整段可以不寫：沒設 url 與 m
   # max_timeline_events: 30              # 每條時間線最多幾筆紀錄
   # max_log_patterns: 6                  # 最多替幾種錯誤比較「事故前、事故期間各出現幾筆」；0 = 不比較（省一次日誌查詢）
   # max_warn_patterns: 5                 # 最多給 LLM 看幾種警告（WARN）；0 = 不撈警告
-  # max_summary_chars: 300               # LLM 摘要超過這個長度就截斷（註記第 2 行）
   # system_prompt_file: system_prompt.txt  # 自訂系統提示詞的檔案（相對路徑 = 相對於這份設定檔）；
   #                                        # 必須保留「只輸出含 summary、chain、systems、ids 的 JSON」，不然啟動時報錯
   # id_pattern: "[A-Za-z][A-Za-z0-9_.\\-]*\\d[A-Za-z0-9_.\\-]*"   # 幻覺檢查：摘要文字裡符合這個樣式的字必須在證據裡找得到。
@@ -91,7 +90,7 @@ metrics:                                 # 整段可以不寫：沒設 datasourc
   # max_points: 12                       # 每條序列給 LLM 看幾個點
   # max_series: 5                        # 一條查詢回很多條序列（例如每個佇列一條）時只留數值最大的幾條
 
-outputs:                                 # 註記以外的兩個出口。整段可以不寫：url 留空 = 佔位（不送，只把本來會送的內容記進 deliveries 表）
+outputs:                                 # 註記以外的三個出口。整段可以不寫：url 留空 = 佔位（不送，只把本來會送的內容記進 deliveries 表）
   incident_api:                          # 事故開單、內容更新、結案時 POST 一筆 JSON 給下游（告警中心、派工系統）
     url: ""                              # 例如 https://alert-center.corp.example/api/incidents
     token: ""                            # 有填就帶 Authorization: Bearer
@@ -99,6 +98,9 @@ outputs:                                 # 註記以外的兩個出口。整段�
     url: ""
     token: ""
     enabled: false                       # false = 就算有 url 也只記錄、不送。跑哪個流程只看規則上的標籤，LLM 的推論不會觸發
+  rag:                                   # 知識庫：經過分析的事故結案時，把結案那一筆記下來給之後檢索。還沒有實作送出：設了 url 也只記 log、記成佔位
+    url: ""
+    token: ""
   # timeout_seconds: 10                  # 等下游回應的逾時
 
 # labels:                                # 告警規則上的標籤名稱；改了要同步通知各系統團隊與 Grafana 的通知路由

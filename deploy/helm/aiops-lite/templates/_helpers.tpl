@@ -39,6 +39,9 @@ outputs:
     url: {{ .Values.outputs.remediation.url | quote }}
     token: {{ .Values.outputs.remediation.token | quote }}
     enabled: {{ .Values.outputs.remediation.enabled }}
+  rag:
+    url: {{ .Values.outputs.rag.url | quote }}
+    token: {{ .Values.outputs.rag.token | quote }}
 metrics:
   datasource_uid: {{ .Values.metrics.datasourceUid | quote }}
   queries: {{ toJson (default (list) .Values.metrics.queries) }}

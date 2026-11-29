@@ -1,7 +1,10 @@
-"""註記以外的兩個出口。兩個都可以只當「佔位」：還沒有下游系統時，不送任何東西，只把「本來會送什麼」記進資料庫。
+"""註記以外的三個出口。都可以只當「佔位」：還沒有下游系統時，不送任何東西，只把「本來會送什麼」記進資料庫。
 
-  事故 API（outputs.incident_api）    事故開單、內容更新、結案時，把事故與根因分析 POST 給下游（告警中心、派工系統）。
+  事故 API（outputs.incident_api）    事故開單、內容更新、結案時，把事故、根因分析與快速檢視的連結 POST 給下游（告警中心、派工系統）。
   自動修復（outputs.remediation）     告警規則上貼了 aiops_remediation=<流程名稱> 的告警在響時，請下游（Conductor）跑那個流程。
+  知識庫（outputs.rag）               經過 LLM 分析的事故結案時，把結案那一筆的內容交給知識庫建索引（給之後的檢索用）。
+                                      **還沒有實作送出**（使用者決定，2026-11-29）：設了網址也只記一行 log，照樣記成佔位。
+                                      只有寫入；分析前去知識庫查詢沒有做（會碰到「查資料只經 Grafana」與「進只有一個」兩條界線）。
 
 三種狀態，都記在 deliveries 表（跨重啟保留；同樣的內容只處理一次）：
   placeholder  沒設 url（或自動修復沒有 enabled）：沒有送出，payload 留在表裡給人看
@@ -32,7 +35,7 @@ from src.times import iso_seconds
 
 log = logging.getLogger("aiops_lite.outputs")
 
-INCIDENT_API, REMEDIATION = "incident_api", "remediation"
+INCIDENT_API, REMEDIATION, RAG = "incident_api", "remediation", "rag"
 MAX_ATTEMPTS = 10   # 送失敗最多試幾次（每一輪一次）。沒有依據的數字，未驗證泛化；調它之前先看下游多久會恢復
 
 
@@ -48,6 +51,8 @@ class OutputOptions:
     remediation_token: str = ""
     remediation_enabled: bool = False     # false = 就算有 url 也只記錄、不送
     timeout_seconds: float = 10.0
+    rag_url: str = ""                     # 知識庫：還沒有實作送出，設了也只記 log
+    rag_token: str = ""
 
 
 def _iso(t: datetime | None) -> str | None:
@@ -58,13 +63,14 @@ def _key(payload: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:32]
 
 
-def incident_payload(incident: Incident, grafana_url: str, event: str) -> dict[str, Any]:
-    """事故 API 的內容（格式是這裡自己定的，schema 欄位標版本）。event：opened／updated／closed。"""
+def incident_payload(incident: Incident, grafana_url: str, event: str, explore: Any = ()) -> dict[str, Any]:
+    """事故 API 的內容（格式是這裡自己定的，schema 欄位標版本）。event：opened／updated／closed。
+    explore 是註記上「快速檢視」的 (名稱, 網址)：程式照設定的資料源 uid、事故的系統與時間窗組的（main.explore_links），不經 LLM。"""
     alerts = sorted(({"fingerprint": fp, "rule_uid": m["rule_uid"], "title": m["title"], "service": m["service"],
                       "severity": m["severity"], "status": m["status"], "starts_at": _iso(m["starts_at"])}
                      for fp, m in incident.signals.items()), key=lambda a: (a["starts_at"] or "", a["fingerprint"]))
     step = lambda s: {"system": s["source"], "what": s["reason"], "grade": s["grade"], "action": s.get("action", "")}
-    return {"schema": "aiops-lite.incident.v4", "event": event,   # v4：每一步是物件，建議（action）綁在那一步上；拿掉 suggestions
+    return {"schema": "aiops-lite.incident.v5", "event": event,   # v5：加 explore；v4：每一步是物件，建議（action）綁在那一步上
             "incident": {"uid": incident.uid, "status": incident.status, "severity": incident.severity, "services": incident.services,
                          "started_at": _iso(incident.started_at), "ended_at": _iso(incident.ended_at),
                          "alert_count": incident.alert_count, "alerts": alerts},
@@ -75,7 +81,15 @@ def incident_payload(incident: Incident, grafana_url: str, event: str) -> dict[s
                            "chain": [step(s) for s in incident.chain if s.get("role") != "alternative"],
                            "alternatives": [step(s) for s in incident.chain if s.get("role") == "alternative"]},
             "evidence": incident.evidence_note,
-            "grafana": {"url": grafana_url, "annotation_id": incident.annotation_id, "tag": f"aiops-incident:{incident.uid}"}}
+            "grafana": {"url": grafana_url, "annotation_id": incident.annotation_id, "tag": f"aiops-incident:{incident.uid}"},
+            "explore": [{"name": name, "url": url} for name, url in explore]}
+
+
+def rag_payload(incident: Incident, grafana_url: str, explore: Any = ()) -> dict[str, Any] | None:
+    """交給知識庫的內容：直接沿用事故 API 結案那一筆，只換 schema。只收結案、而且經過 LLM 分析的事故（沒分析過的沒有根因可存）。"""
+    if incident.status != "closed" or not incident.analyzed:
+        return None
+    return {**incident_payload(incident, grafana_url, "closed", explore), "schema": "aiops-lite.rag.index.v1"}
 
 
 def remediation_payloads(incident: Incident) -> list[dict[str, Any]]:
@@ -144,11 +158,11 @@ class Outputs:
             incident.actions_note, incident.changed, incident.annotated = note, True, False
         return errors
 
-    def publish(self, incident: Incident, grafana_url: str, now: datetime) -> list[str]:
+    def publish(self, incident: Incident, grafana_url: str, now: datetime, explore: Any = ()) -> list[str]:
         """事故 API：內容跟上次處理過的一樣就不送。"""
         o = self.options
         event = "closed" if incident.status == "closed" else "updated" if self.db.has_delivery(INCIDENT_API, incident.uid) else "opened"
-        payload = incident_payload(incident, grafana_url, event)
+        payload = incident_payload(incident, grafana_url, event, explore)
         # 這幾樣變了不算內容變了、不重送：註記重建換了 id；LLM 還沒通時「連續失敗幾次、幾分鐘後重試」的數字（每次重試都會變）
         steady = re.sub(r"（連續失敗 \d+ 次，約 \d+ 分鐘後重試）", "", payload["root_cause"]["summary"])
         same = {**payload, "event": "", "grafana": {**payload["grafana"], "annotation_id": None},
@@ -157,4 +171,13 @@ class Outputs:
                                         bool(o.incident_api_url), now)
         return [f"事故 {incident.uid} 沒送到事故 API：{detail}"] if detail else []
 
-
+    def index(self, incident: Incident, grafana_url: str, now: datetime, explore: Any = ()) -> list[str]:
+        """知識庫：結案、經過 LLM 分析的事故記一筆。還沒有實作送出：一律記成佔位，設了網址也只多記一行 log（TODO）。"""
+        payload = rag_payload(incident, grafana_url, explore)
+        if payload is None:
+            return []
+        key = _key({**payload, "grafana": {**payload["grafana"], "annotation_id": None}})
+        if self.options.rag_url and self.db.delivery(RAG, key) is None:
+            log.info("事故 %s：outputs.rag.url 有設，但送給知識庫還沒有實作，這一筆只記成佔位、沒有送出", incident.uid)   # TODO
+        self._deliver(RAG, incident.uid, key, payload, self.options.rag_url, self.options.rag_token, False, now)
+        return []

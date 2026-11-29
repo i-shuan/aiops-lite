@@ -64,9 +64,10 @@ traces:          # datasourceUid 留空 = 沒有呼叫鏈證據（有埋點的 I
   # 系統之間的關係全部由程式學，沒有手寫的 edges 了
   serviceGraphDatasourceUid: ""
 
-outputs:         # 註記以外的兩個出口；url 留空 = 佔位（不送，只把本來會送的內容記進資料庫的 deliveries 表）
+outputs:         # 註記以外的三個出口；url 留空 = 佔位（不送，只把本來會送的內容記進資料庫的 deliveries 表）
   incidentApi: {url: "", token: ""}                    # 事故開單／更新／結案時 POST 給下游（告警中心、派工系統）
   remediation: {url: "", token: "", enabled: false}    # 自動修復（Conductor）：只看告警規則上的 aiops_remediation 標籤；enabled=false 只記錄
+  rag: {url: "", token: ""}                            # 知識庫：結案的分析記下來給之後檢索；還沒有實作送出（設了也只記 log）
 
 metrics:         # datasourceUid 或 queries 留空 = RCA 沒有指標走勢這包證據
   datasourceUid: ""    # Grafana 上 Prometheus 型別資料源的 uid（URL 指到 VictoriaMetrics；Prometheus、Mimir 也可以）
