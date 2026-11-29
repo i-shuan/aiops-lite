@@ -249,6 +249,21 @@ Grafana、只跑 1 個副本。多個 cluster 或廠區共用一個 Grafana 時�
 
 ## 9. 各系統要送什麼
 
+給各系統開發團隊對接用。只寫程式現在真的做到的事。
+
+| 等級 | 資料 | 沒有的話 |
+| --- | --- | --- |
+| **必要** | **Grafana 告警**（三個標籤加通知路由，見下面） | 完全不會動：沒有告警，aiops-lite 什麼都不做 |
+| **必要（最基本的證據）** | **錯誤／警告日誌**，送進 VictoriaLogs 或 Elasticsearch | 只剩告警本身（有設定的話再加指標走勢），LLM 多半只能推測；沒有 Trace 的話，跨系統的告警合不成一張 |
+| 強烈建議 | 日誌裡把機台、批號、載具、單號**拆成獨立欄位** | 沒有機台／批號統計，也沒有跨系統時間線（只寫在訊息文字裡的只能當幻覺檢查的憑據） |
+| 強烈建議 | 錯誤訊息寫出**它連不上、等不到的是哪個系統**（完整名稱） | 沒有 Trace 時，系統之間的關係只從這裡學；沒寫就串不起上下游 |
+| 選用 | 指標（IIS、資料庫、MQ 的 exporter 寫進 VictoriaMetrics） | LLM 看不到數值怎麼變壞的；指標只當證據，要觸發告警另外寫 Grafana 規則 |
+| 選用（有最好） | Trace（VictoriaTraces 或 Tempo），日誌帶 trace id | 沒有呼叫鏈；也沒有 service graph（它本身就是從 Trace 算的），所以沒有系統之間的延遲數字 |
+
+**不能妥協的兩件事**：
+1. 告警的 `service`、日誌的服務欄位、Trace 的服務名稱**一字不差**（分大小寫），對不上就撈不到證據。
+2. 錯誤訊息寫出具體原因，只印 `System Error` 的錯誤，LLM 什麼都推不出來；寫出下游系統名稱或單號更好。
+
 ### 告警（必要）
 
 每條要納管的 Grafana 規則貼三個標籤：`aiops_detect=true`、`aiops_severity=P0～P3`、`service=<系統名稱>`。要讓它能觸發修復才多貼
@@ -264,7 +279,7 @@ Grafana、只跑 1 個副本。多個 cluster 或廠區共用一個 Grafana 時�
 | 10 分鐘後會到多少 | `sum by (queue) (predict_linear(rabbitmq_queue_messages_ready{service="mq-broker"}[1m], 600))` | 0 | 7025 |
 | 有訊息但沒有消費者 | `X > 0 unless sum by (queue) (rabbitmq_queue_consumers{service="mq-broker"}) > 0` | 沒有結果 | 1007 |
 
-### 日誌（建議）：統一欄位規範
+### 日誌（最基本的證據）：統一欄位規範
 
 aiops-lite 的欄位對照只有一組，各系統要用同一套名稱。範例 Fluent Bit 設定在 `deploy/fluent-bit/`（parser 的正規表示式要照真實日誌改）。
 
@@ -287,13 +302,42 @@ Elasticsearch 用 `logs.fields.time`、`logs.fields.message` 對照。
 | `trace_id` | IT 服務有就填 | 小寫十六進位，跟 Trace 資料庫的編號一樣；兩個方向都用（日誌 → 呼叫鏈、呼叫鏈 → 同一個請求的日誌） |
 | `error_type`、`queue`、`queue_depth`、`transfer_seconds`… | 選用 | 給 Grafana 規則算數用 |
 
-- 名稱不同可以用 `logs.fields`、`logs.id_fields`、`logs.error_levels` 對照；三個系統要用同一套。
+- 名稱不同可以用 `logs.fields`、`logs.id_fields`、`logs.error_levels` 對照，但**對照只有一組**：所有系統進到資料庫後要用同一套欄位名稱（A 系統叫 `svc`、B 系統叫 `app_name` 不行，要在各自的收集端改成同一個名字）。
 - 拆不出等級欄位時的過渡做法：`logs.fields.level: ""`，改在訊息文字裡找 error、fatal 這些完整的詞（會漏撈也會誤撈，不撈警告）。
 - 不要拿批號、trace id 這種值很多的欄位當 VictoriaLogs 的 stream 欄位。只看一部分日誌：VictoriaLogs 用 `logs.extra_filter`（LogsQL 條件），Elasticsearch 用 `logs.index`。
 - 系統沒有 Metrics（老舊的 CIM、AMHS、MQ）時：CIM 用日誌轉計數、AMHS 開唯讀 View 給 Grafana 的 SQL 資料源、MQ 先找現成的 exporter。
   走 SQL 或 exporter 觸發告警的系統，錯誤紀錄還是要照規範送進日誌資料庫，不然 RCA 沒有它的明細。
 
+**不用改程式、也不用一定是 JSON**：aiops-lite 不管程式用什麼套件寫日誌，只去 VictoriaLogs／Elasticsearch 查，重點是進到資料庫後欄位對得上。
+
+| 現況 | 要改程式嗎 | 收集端要做的事 | 差別 |
+| --- | --- | --- | --- |
+| 印結構化 JSON（Serilog、`ILogger` 的 JSON 輸出） | 不用 | 欄位改名成統一的名稱、補上系統名稱 | 最省事 |
+| log4net／NLog 寫文字檔 | 不用（可只改輸出樣式設定） | 用正規表示式拆出時間、等級、訊息、業務 ID，補上系統名稱 | 要 trace id 的話，看套件的輸出樣式帶不帶得出來 |
+| 自己寫的純文字檔 | 不用 | 同上，正規表示式照實際格式寫 | 通常沒有 trace id |
+
+收集端扛得掉的：拆欄位、補統一的系統名稱、欄位改名、等級寫法統一。扛不掉的：訊息內容本身（原本只印 `Error` 的，收集端也變不出原因）。
+repo 只有 Fluent Bit 的範例（CIM、AMHS、MQ），**沒有 IIS、.NET 或 Alloy 的**；任何收集器都可以，進到資料庫後欄位對得上就好。
+
+### 沒有 Trace 時
+
+可以跑，照實降級：靠錯誤日誌的歸類與事故前後次數、警告、時間窗之前最後一筆錯誤、跨系統時間線（業務 ID 要是獨立欄位）、
+錯誤日誌原樣寫出的別的系統名稱、各系統的指標走勢。會失去的：
+
+| 失去的 | 影響 |
+| --- | --- |
+| 呼叫鏈 | 看不到失敗的請求停在哪個系統；沒告警、也沒在日誌裡被點名的下游（例如資料庫），LLM 不會知道 |
+| 系統之間的延遲數字 | 只來自 Tempo 的 service graph（也是 Trace 算的） |
+| 跨系統合併 | 只有「一方的錯誤日誌寫出另一方的名稱」才併；否則各開一張 |
+| 同一個請求的日誌 | 要靠 trace id |
+
+日誌只寫 IP、不寫系統名稱的話，「誰影響誰」與跨系統合併都沒有：系統只認得看過的名稱（告警過、或已經在關係圖上），至少 3 個字。
+
 ### Trace 與 service graph（選用）
+
+**OTel 自動埋點（不改程式）我們沒有在 Windows／.NET 或 Java 上實測過**；能產生哪些 span、能不能自動把 trace id 寫進日誌，以 OpenTelemetry 官方文件與實測為準。
+aiops-lite 這一端要的是下面幾件事。非標準的 TCP／Socket 協定、自己寫的內部函式，一般不會自動產生 span。
+
 
 - 對外的呼叫帶 `peer.service`、`db.system`：沒埋點的資料庫也會出現在呼叫鏈與 service graph 上。
 - 失敗要標出來：span 的 `error=true`，或 OTel 的 status code 是 ERROR；錯誤訊息取 `otel.status_description`（沒有就取 `error.message`、`exception.message`）。
@@ -310,6 +354,8 @@ Elasticsearch 用 `logs.fields.time`、`logs.fields.message` 對照。
 ### 指標（選用）
 
 `config.yaml` 的 `metrics.queries` 加查詢（`$service` 會換成系統名稱），最多 20 條；只做算術，沒有門檻。NaN 與無限大的點丟掉。
+指標上要有 `service` 標籤，值等於告警的系統名稱，`$service` 才代得進去。
+IIS Access Log 轉成的指標只能當「每個站台各自的走勢」（請求量、5xx 比例、耗時），**不會**變成系統之間的關係：Access Log 只有來源 IP，沒有呼叫方的系統名稱，而關係只從 Trace、呼叫鏈、錯誤日誌指名學（第 5 節）。
 
 ```yaml
 metrics:
@@ -319,6 +365,16 @@ metrics:
       expr: 'sum by (queue) (rabbitmq_queue_messages_ready{service="$service"})'
       services: [mq-broker]      # 選填：只對這幾個系統查
 ```
+
+### 接入檢查清單
+
+- [ ] 告警規則貼了 `aiops_detect`、`aiops_severity`、`service`，通知路由指到 aiops-lite；每條規則設定 No data 的行為，每個資料來源另有一條「資料還在進來」的規則
+- [ ] 日誌進到資料庫後有時間、系統名稱、等級、訊息四個欄位，而且**跟其他系統同一套名稱**；系統名稱跟告警標籤一字不差
+- [ ] 錯誤訊息寫出具體原因；連不上別的系統時寫出對方的完整名稱
+- [ ] 業務 ID 拆成獨立欄位（有的話）
+- [ ] （選用）指標帶 `service` 標籤，並在 `metrics.queries` 加查詢
+- [ ] （選用）Trace：失敗標 error、外部呼叫帶 `peer.service`、日誌帶小寫的 trace id
+- [ ] 觸發一次測試告警，看註記上「證據｜」那一行有沒有寫缺什麼（例如「這段時間有日誌，但沒有一筆的 service.name 是這些系統」）
 
 ## 10. 設定
 
