@@ -31,8 +31,9 @@ Grafana 告警規則 ──Webhook──▶ aiops-lite ──Editor Token 經 Gr
 | 進 | Grafana 告警 Webhook：Bearer 驗證，先落地進資料庫再回 200（存不進去回 503，Grafana 會重送） | 唯一的入口 |
 | 查資料 | 一把 Grafana Editor Token，全部經資料源代理 | 嚴禁直連日誌、Trace、指標資料庫與產線資料庫 |
 | 出 1 | Grafana 註記：一張事故一筆，原地更新；標籤變了（結案、升級、新系統加入）刪掉重建 | 實作 |
-| 出 2 | 事故 API：開單（`opened`）、更新（`updated`）、結案（`closed`）時 POST，`schema: aiops-lite.incident.v4` | 沒設網址＝佔位；**格式自訂、未對接** |
+| 出 2 | 事故 API（派工、告警中心）：開單（`opened`）、更新（`updated`）、結案（`closed`）時 POST，`schema: aiops-lite.incident.v5` | 沒設網址＝佔位；**格式自訂、未對接** |
 | 出 3 | 修復請求：規則上貼了 `aiops_remediation=<流程名稱>` 的告警在響時 POST，`schema: aiops-lite.remediation.v1` | 預設關閉；**格式自訂、未對接** |
+| 出 4 | 知識庫：經過分析的事故結案時記一筆，`schema: aiops-lite.rag.index.v1` | **只有佔位，還不會送出**（設了網址也只記 log）；只有寫入，沒有分析前的查詢 |
 
 除此之外不對外做任何事：不重啟、不改設定、不起子行程。
 
@@ -241,11 +242,12 @@ Grafana 告警規則 ──Webhook──▶ aiops-lite ──Editor Token 經 Gr
 
 ## 8. 出口
 
-- **事故 API**（`outputs.incident_api.url`／`token`）：內容是事故、成員告警、根因分析（摘要、因果鏈 `chain`、別的解釋 `alternatives`；每一項是 `{system, what, grade, action}`，`grade` 是 `direct`／`indirect`／`inference`，`action` 是那一步的建議）、證據那一行、註記的 id 與標籤。
-  同樣的內容只送一次；失敗每一輪再試、最多 10 次，不影響註記。只支援 `Authorization: Bearer`。
+- **事故 API**（`outputs.incident_api.url`／`token`）：內容是事故、成員告警、根因分析（摘要、因果鏈 `chain`、別的解釋 `alternatives`；每一項是 `{system, what, grade, action}`，`grade` 是 `direct`／`indirect`／`inference`，`action` 是那一步的建議）、證據那一行、註記的 id 與標籤，以及快速檢視的連結 `explore`（`[{name, url}]`，跟註記上那一行同一份，由程式組、不經 LLM；v5 起）。
+  觸發：每一輪寫完註記之後（`main._write_out`）。回應只看是不是 2xx。同樣的內容只送一次；失敗每一輪再試、最多 10 次，不影響註記。只支援 `Authorization: Bearer`。
 - **修復請求**（`outputs.remediation.url`／`token`／`enabled`）：跑哪個流程**只看規則上的 `aiops_remediation` 標籤**（人事先寫好的），
   LLM 的推論不觸發、也不選流程；只對還在響的告警、還沒結案的事故送；同一張事故、同一條告警、同一個流程只送一次；預設 `enabled: false`。
   只知道請求有沒有送出，不知道流程成功與否；結案時不會去取消流程。
+- **知識庫**（`outputs.rag.url`／`token`）：經過 LLM 分析的事故結案時，把事故 API 結案那一筆的內容（只換 `schema` 成 `aiops-lite.rag.index.v1`）記下來，給之後的檢索用。觸發：事故 API 之後；每張事故只記一次。**還沒有實作送出**（使用者決定，2026-11-29）：設了網址也只記一行 log、照樣記成佔位。分析前去知識庫查詢沒有做：它會碰到「查資料只經 Grafana」與「進只有一個」兩條界線，查回來的舊案也不能算進幻覺檢查的憑據（第 16 節）。
 - **佔位**：沒設網址（或修復沒有 enabled）就不送，只把本來會送的內容記進 `deliveries` 表（`status = placeholder`），註記寫「佔位，沒有送出」。
   佔位記過的之後不補送。看佔位記了什麼：`SELECT channel, status, payload FROM deliveries ORDER BY id DESC LIMIT 5;`
 
@@ -397,7 +399,7 @@ metrics:
 | `traces.service_graph_datasource_uid` | 空 | 只有 Tempo：存 service graph 指標的資料源 uid |
 | `traces.trace_id_field`、`traces.max_traces`、`traces.graph_retention_days` | `trace_id`、3、30 | 日誌裡 trace id 的欄位；最多幾條錯誤 Trace；關係保留幾天（0 = 不學也不併） |
 | `metrics.datasource_uid`、`metrics.queries` | 空 | 指標走勢 |
-| `outputs.incident_api.*`、`outputs.remediation.*` | 空、`enabled: false` | 兩個出口；沒設 = 佔位 |
+| `outputs.incident_api.*`、`outputs.remediation.*`、`outputs.rag.*` | 空、`enabled: false` | 三個出口；沒設 = 佔位（`rag` 設了也還不送） |
 | `debounce_seconds`、`followup_seconds`、`close_after_seconds` | 60、60、300 | 等多久開始分析、多久續跑、安靜多久結案 |
 | `timezone`、`log_level` | `Asia/Taipei`、`INFO` | `DEBUG` 會記下送給 LLM 的內容與原始回應 |
 
@@ -511,6 +513,7 @@ python -m eval.run --only s02 --runs 1 --show-prompt               # 看實際�
 | 2026-11-29 | 淘汰舊的回答格式、退避期間照上次的失敗種類寫、[未經分析] 照筆數排、拿掉 error_profile 的警告分支 | 59/60 → 60/60 | 35/35 → 35/35。Elasticsearch 留出 35/35 → 34/35：h07 少 1 次。改前改後送給模型的 h07 提示詞逐字相同（這次的改動不改證據與提示詞），h07 另外各問 10 次：5/10 → 8/10，合計 10/15 → 12/15，判斷是模型的浮動 |
 | 2026-11-29 | 建議綁在每一步上（提示詞拿掉 actions，每一步選填 action） | 60/60 → 60/60 | 34/35 → 34/35（兩邊少的都是 h07：鏈裡沒有 s3-archive-02） |
 | 2026-11-29 | 寫作風格：不寫起手式與套話、保留證據原文的技術關鍵字（錯誤碼、例外名稱、API 路徑、佇列與資料庫名稱）、summary 100～150 字、action 動詞開頭 | 59/60 → 60/60 | 35/35 → 35/35。第一版只寫「100～150 字」：60/60、33/35（h06、h07 各少 1，沒到擋的門檻），但摘要中位數 180 字、還夾著建議與缺了什麼；收緊成「不超過 150 字、不寫建議與缺什麼」之後是這一列的數字。摘要字數中位數 67 → 154，95 個裡 54 個超過 150 字（模型數不準字數；程式照舊在 `llm.max_summary_chars` 300 字截斷）。套話（根據、推測可能、綜合以上、建議值班）改前改後都是 0 |
+| 2026-11-29 | summary 放寬成 150～200 字內，拿掉 300 字的截斷（`llm.max_summary_chars` 刪除；使用者決定：攔腰切斷的句子會被當成故障） | 60/60 → 60/60 | 34/35 → 34/35（兩邊少的都是 h07：鏈裡沒有 s3-archive-02）。摘要字數中位數 158 → 226，95 個裡超過 200 字的 4 → 70 個，最長 319 字：模型照樣會寫超過上限，現在也不會被切掉 |
 
 s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb` 在鏈裡，因果鏈的版本是 0/5。只有 `instana-agent` 自己的日誌時分不出是感測器、網路還是資料庫的問題，
 模型把 `instana-agent` 寫進鏈、`MariaDb` 放在「另一種可能」是誠實的寫法；現在兩個任何一個在鏈裡都算（說明裡仍要提到 MariaDb），重跑 5/5。上表的數字都是改答案鍵之前的。
@@ -539,10 +542,32 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 | 證據層的最壞情境（2026-11-29） | Grafana 13.0.7 ＋ VictoriaLogs v1.17.0／Elasticsearch 8.19.23，不經 LLM | 20 個系統、10,010 筆日誌（一個服務 9,000 筆同一種錯誤、5 個低頻服務各 2 筆、1,000 筆長 stack trace／巢狀 JSON／UUID 與 IP）、1,000 條關係：8 個請求，271／545 毫秒；低頻服務都留下；關係給 20 條；提示詞約 1.7 萬字元（約 5 千 token）。2,003 個詞的次數比較查詢兩種資料庫都收 |
 | 壓測找到並修掉的坑（2026-11-29） | 同上 | 指標資料源不通時一張事故送 120 個請求（約 1 小時）→ 第一個失敗就停（3 個）；截 span 時丟掉源頭的失敗點 → 先留入口與源頭；延遲最高的邊進不了 20 條 → 先取 500 條候選；證據概況的計數矛盾。測試在 `tests/test_stress_evidence_graph.py` |
 | 每一輪記下 1,000 條關係 | SQLite、PostgreSQL 16 | 0.16～0.4 秒、0.6～1.3 秒 |
-| 自動測試 | SQLite、PostgreSQL 16 | 465 個；Grafana、各資料庫的回應都是實際錄下來的（`tests/fixtures/grafana13/`） |
+| 自動測試 | SQLite、PostgreSQL 16 | 470 個；Grafana、各資料庫的回應都是實際錄下來的（`tests/fixtures/grafana13/`） |
+
+**三情境的端到端實測（2026-11-29）**：真的 Grafana 告警規則 → Contact Point → Webhook → aiops-lite 服務（每個情境一個）→ 證據 → 真的 LLM → 註記 → 結案，
+全程經 Grafana 13.0.7（Editor Token）。每個情境從 Webhook 送到註記寫好 41～61 秒（其中 LLM 10～18 秒）；aiops-lite 沒有任何 WARNING 或 ERROR，
+註記都是 `[LLM 推論]`，都有從「進行中」更新到「已結案」。
+
+| 情境 | 元件 | 合併 | 證據 | 結果 |
+| --- | --- | --- | --- | --- |
+| ① 模擬只有 OTel 自動埋點的 span（web-portal → mes-api → 沒埋點的 mes-db，只有 web-portal、mes-api 告警） | Tempo 2.9.0（service graph 寫進 VictoriaMetrics）、Elasticsearch | 2 → 1 張：service graph 上兩者之間有失敗的呼叫 | 呼叫鏈 3 條；延遲邊 mes-api→mes-db p95 95→12,800 ms、平均 13→7,797 ms、失敗率 0→24.6%；沒有業務 ID，沒有時間線 | mes-db 排在鏈的第 1 步。改用 VictoriaTraces 重跑（server.address 補上之後）：mes-api→mes-db 由 Trace 學到，mes-db 的等級由間接變直接 |
+| ② 沒有 Trace（wms-api 呼叫 erp-gateway 連線池滿；另有不相干的 label-printer） | VictoriaLogs、VictoriaMetrics | wms-api＋erp-gateway 1 張（wms-api 的錯誤寫出 `http://erp-gateway:8080/...`）；label-printer 另一張 | 錯誤 3 種、警告 1 種、批號時間線 2 條、指標 4 條 | 慢查詢 → 連線池滿 → 呼叫端逾時都寫對；平常就有的 `redis-cache not ready` 沒被當成原因，redis-cache 也沒被學成關係 |
+| ③A MQ 磁碟滿（cim-eap → mq-broker → svc-a／b／c，traceparent 沒過 MQ：4 條各自獨立的 trace） | VictoriaLogs、VictoriaTraces | mq-broker＋cim-eap 1 張（cim-eap 的錯誤寫出 `mq-broker:5672`；不寫的話靠 producer span 的 `server.address` 也合得起來）；**svc-a、svc-b、svc-c 各 1 張** | 主事故：錯誤 3 種、警告 4 種、時間線 2 條、呼叫鏈 3 條；consumer：只有警告與指標 | 主事故的原因寫對。三個 consumer 只寫佇列名稱、沒有失敗的 span，連不到 mq-broker，各自只能推測「收不到訊息」 |
+| ③B 只有 svc-b 處理這批 lot 時出錯 | VictoriaLogs、VictoriaTraces | 只有 svc-b 告警 | 呼叫鏈 3 條（`via=messaging`）、時間線 2 條（同一個 lot：cim-eap 已發出、svc-b 失敗、svc-a 與 svc-c 成功） | 指出 svc-b 收到缺 `recipe_id` 的訊息；發布端漏欄放在「另一種可能」 |
+
+這幾個數字要這樣看：
+- **span 與日誌是照 OTel 語意慣例手寫的**（HTTP server／client、SqlClient、RabbitMQ producer／consumer 的屬性），不是真的 .NET 或 Java 自動埋點送出來的；
+  真的埋點會帶哪些屬性、`server.address` 寫的是不是系統名稱，要在現場確認。
+- **告警規則查的是腳本送進 VictoriaMetrics 的訊號**（`e2e_signal`），代替各系統自己的告警指標；aiops-lite 只看 Webhook，這一段不影響後面的流程。
+- **① 用了縮短的時間窗**（`logs.window_padding_minutes: 1`、`logs.baseline_minutes: 5`）：Tempo 的 service graph 只收「現在」的 span，基線流量要即時送。
+  預設的 10／30 分鐘沒有測。②、③ 用預設值。
+- 測試工具自己出過三個問題，結果都排除後重跑：③A 第一次的 lot 時間排錯（沒有落在磁碟滿之後）；Trace 沒有照情境分開，前一輪的失敗 Trace 被下一輪撈到；
+  Contact Point 刪不掉（還被通知路由引用），舊的那個帶著舊 Token，Grafana 收到 401 只試一次就丟掉（這也是後來 401 改印 WARNING 的原因）。
+- 實測找到、還沒處理的：③A 的 consumer 合不進主事故；模型的保留語氣會把根因的等級壓成推測（② 的 erp-gateway）；
+  Tempo 預設的直方圖桶最大 12.8 秒，30 秒逾時的 p95 被截在 12,800 ms；指標約 6 分鐘一個點，告警前幾分鐘的變化看不清楚。
 
 **沒測過的**：現場的資料與日誌；映像檔與實際部署到叢集；公司 Grafana 的權限與版本；叢集版或有認證的 Victoria、Elasticsearch、Tempo；
-內部 LLM；真的告警中心與 Conductor（兩個出口的格式都是自訂的）；查詢在大量資料上的耗時；現場 Tempo 有沒有開 service graph、日誌有沒有帶 trace id；Windows／.NET、Java 的 OTel 自動埋點；Alertmanager 直接打 Webhook 的格式；service graph 那 12 次指標查詢在大規模下的耗時（最壞情境的壓測是直接餵數字）。
+內部 LLM；真的告警中心、Conductor 與知識庫（三個出口的格式都是自訂的，知識庫還不會送出）；查詢在大量資料上的耗時；現場 Tempo 有沒有開 service graph、日誌有沒有帶 trace id；Windows／.NET、Java 真的 OTel 自動埋點（三情境實測用的是照慣例手寫的 span）；Alertmanager 直接打 Webhook 的格式；service graph 那 12 次指標查詢在大規模下的耗時（最壞情境的壓測是直接餵數字）。
 
 ## 14. 已知限制
 
@@ -577,9 +602,9 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 
 | 檔案 | 行數 | 職責 |
 | --- | --- | --- |
-| `src/server.py` | 219 | 收 Webhook、debounce、單一工作執行緒、`/healthz` |
-| `src/main.py` | 363 | 一輪的流程 |
-| `src/config.py` | 464 | 讀 `config.yaml`（嚴格檢查；一般設定照 `FIELDS` 表） |
+| `src/server.py` | 223 | 收 Webhook、debounce、單一工作執行緒、`/healthz` |
+| `src/main.py` | 365 | 一輪的流程 |
+| `src/config.py` | 465 | 讀 `config.yaml`（嚴格檢查；一般設定照 `FIELDS` 表） |
 | `src/grafana.py` | 236 | 解析 Webhook、對 Grafana 的 HTTP、資料源代理的通道（`DatasourceProxy`）、指標查詢、註記 |
 | `src/logs.py` | 301 | 日誌來源的介面 `LogStore` 與兩種實作，同一種形狀 |
 | `src/traces.py` | 180 | Trace 來源的介面 `TraceStore` 與兩種實作，統一成 Jaeger 的形狀 |
@@ -590,11 +615,11 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 | `src/evidence/__init__.py` | 21 | 對外匯出的名稱（`from src import evidence as gather`） |
 | `src/evidence/collect.py` | 452 | 對來源發查詢、組成一包證據、找失敗的 Trace |
 | `src/evidence/logprep.py` | 150 | 日誌的前處理（純函式） |
-| `src/evidence/traceprep.py` | 106 | 呼叫鏈的前處理（純函式） |
-| `src/evidence/grade.py` | 43 | 依據等級的判定（純函式） |
-| `src/rca.py` | 291 | 組提示詞、呼叫 LLM、檢查回答（含每一步的建議；不排版） |
+| `src/evidence/traceprep.py` | 121 | 呼叫鏈的前處理（純函式） |
+| `src/evidence/grade.py` | 44 | 依據等級的判定（純函式） |
+| `src/rca.py` | 290 | 組提示詞、呼叫 LLM、檢查回答（含每一步的建議；不排版） |
 | `src/report.py` | 288 | 註記上每一行的寫法與整份註記的組裝、證據概況；結構化的分析結果 → 文字只在 `notes()` |
-| `src/outputs.py` | 160 | 事故 API、修復請求（佔位、不重送、重試） |
+| `src/outputs.py` | 183 | 事故 API、修復請求、知識庫（佔位、不重送、重試） |
 | `src/db.py` | 291 | 建表與自動補欄位 |
 
 另外：`config.example.yaml`（設定的完整說明）、`deploy/helm/aiops-lite`、`deploy/fluent-bit/`（三個系統的範例）、`dashboards/`、

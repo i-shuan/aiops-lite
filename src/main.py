@@ -307,7 +307,7 @@ def _analyze(settings: Settings, db: Database, grafana: Grafana, inc: grouping.I
 
 def _write_out(settings: Settings, db: Database, grafana: Grafana, outputs: outlets.Outputs, incidents: list[grouping.Incident],
                ids: list[int], now: datetime, errors: list[str]) -> list[str]:
-    """寫入順序：先落地自己的資料庫（事故 + 這批告警處理完了），再對外：修復請求 → Grafana 註記 → 事故 API。
+    """寫入順序：先落地自己的資料庫（事故 + 這批告警處理完了），再對外：修復請求 → Grafana 註記 → 事故 API → 知識庫（佔位）。
     註記寫成功才記 annotated；出口各自記在 deliveries 表，失敗的下一輪再試，不影響註記。回傳出口沒送成功的。"""
     undelivered: list[str] = []
     db.save_incidents([i for i in incidents if i.changed], now, processed=ids)
@@ -315,12 +315,13 @@ def _write_out(settings: Settings, db: Database, grafana: Grafana, outputs: outl
         undelivered += outputs.remediate(inc, now)   # 註記上要顯示修復請求的狀態，所以排在寫註記之前
     db.save_incidents([i for i in incidents if i.changed], now)
     written = []
+    links = {inc.uid: explore_links(settings, grafana, inc) for inc in incidents}   # 純組字串，不打任何 API：註記與事故 API 共用
     for inc in incidents:
         if inc.annotated:
             continue
         try:
             body = report.render(inc, settings.grafana_url, settings.tz, settings.annotation_max_rule_links,
-                                 explore=explore_links(settings, grafana, inc))
+                                 explore=links[inc.uid])
             inc.annotation_id = grafana.upsert_annotation(inc.annotation_id, report.uid_tag(inc.uid), body)
             inc.annotated = True
             written.append(inc)
@@ -329,7 +330,8 @@ def _write_out(settings: Settings, db: Database, grafana: Grafana, outputs: outl
             errors.append(f"事故 {inc.uid} 的註記寫入失敗：{e}")
     db.save_incidents(written, now)
     for inc in incidents:
-        undelivered += outputs.publish(inc, settings.grafana_url, now)
+        undelivered += outputs.publish(inc, settings.grafana_url, now, links[inc.uid])
+        undelivered += outputs.index(inc, settings.grafana_url, now, links[inc.uid])
     return undelivered
 
 

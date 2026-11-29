@@ -73,13 +73,13 @@ SYSTEM_PROMPT = """你是負責工廠系統與 IT 服務的 SRE。依照使用�
   別的系統的錯誤訊息指名它＝直接證據；只有警告、平常就有的錯誤、指標變化＝間接證據；只有告警或關係邊＝推測。你標成 inference 的一律算推測。
 - 就算只有告警，也要根據告警的名稱、數值、先後與關係邊寫出可能的經過（kind 標 inference），不要只回「無法判定」。
   連推測的依據都沒有時 chain 才可以是空的。
-- summary 是寫給值班人員看的結論，一到兩句、**不超過 150 字**：根因元件＋異常機制＋影響到的系統，講這個問題為什麼會發生。
+- summary 是寫給值班人員看的結論，一到兩句、**150～200 字內**：根因元件＋異常機制＋影響到的系統，講這個問題為什麼會發生。
   不要只寫哪個系統是源頭；不要寫建議或下一步（那些寫在每一步的 action），也不要寫缺了什麼證據、沒有哪些識別碼（那些由程式另外顯示）。鏈上每一步都是 inference 時，開頭寫「目前只能推測」。
 - 寫法：資訊密度高、沒有贅字，直接寫技術事實與動作。不要寫起手式與套話（「根據日誌顯示」「推測可能是」「綜合以上證據」
   「建議值班人員可以嘗試」「從日誌可以看出」這類）。保留證據原文裡的技術關鍵字：錯誤碼、例外（Exception）名稱、API 路徑、佇列與資料庫名稱照原樣寫，
   不要改寫成空泛的簡稱。這些關鍵字都要原樣出現在證據裡，不准自己編。
 - 只輸出一個 JSON 物件，不要 Markdown：
-  {"summary": "繁體中文，100～150 字，不超過 150 字", "chain": [{"system": "系統名稱", "kind": "evidence", "what": "一到兩句", "action": "針對這一步的確認或處置，一句話"}], "alternatives": [{"system": "系統名稱", "kind": "inference", "what": "一到兩句", "action": "一句話"}], "systems": ["你點名的系統"], "ids": ["你點名的機台／批號／載具"]}"""
+  {"summary": "繁體中文，150～200 字內", "chain": [{"system": "系統名稱", "kind": "evidence", "what": "一到兩句", "action": "針對這一步的確認或處置，一句話"}], "alternatives": [{"system": "系統名稱", "kind": "inference", "what": "一到兩句", "action": "一句話"}], "systems": ["你點名的系統"], "ids": ["你點名的機台／批號／載具"]}"""
 
 MAX_CHAIN = 4          # 因果鏈最多幾步（版面的上限）
 ACTION_CHARS = 120     # 每一步的建議最多幾個字（版面的上限）
@@ -90,7 +90,6 @@ class LlmOptions:
     """呼叫 LLM 與檢查回答的選項（config.yaml 的 llm.*；都是選填，下面是預設值）。"""
     timeout_seconds: float = 60.0
     temperature: float | None = None     # None = 不送，用模型的預設值
-    max_summary_chars: int = 300         # 摘要超過就截斷（註記第 2 行）
     system_prompt: str = ""              # 空字串 = 用內建的 SYSTEM_PROMPT；來自 llm.system_prompt_file
     id_pattern: str = DEFAULT_ID_PATTERN  # 空字串 = 不檢查摘要文字裡的識別碼（systems／ids 清單照樣檢查）
 
@@ -159,8 +158,7 @@ def parse_answer(text: str) -> Any:
     return json.loads(text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip())
 
 
-def read_answer(text: str, evidence: dict[str, Any], *, max_summary_chars: int = 300,
-                id_pattern: str = DEFAULT_ID_PATTERN) -> tuple[str, list[dict[str, Any]]]:
+def read_answer(text: str, evidence: dict[str, Any], *, id_pattern: str = DEFAULT_ID_PATTERN) -> tuple[str, list[dict[str, Any]]]:
     """幻覺檢查：LLM 點名的系統與機台／批號必須真的在證據裡。通過回傳 (摘要, 可能的原因)，不通過丟 ValueError。
 
     什麼叫「在證據裡」：是告警的系統、關係邊或呼叫鏈裡的系統，**或者名稱原樣出現在送給模型的證據文字裡**（不分大小寫）。
@@ -187,7 +185,7 @@ def read_answer(text: str, evidence: dict[str, Any], *, max_summary_chars: int =
             unknown += [t for t in re.findall(id_pattern, sentence) if t not in proof.corpus]
     if unknown:
         raise ValueError(f"點名了證據裡沒有的名稱：{sorted(set(map(str, unknown)))}")
-    return summary[:max_summary_chars], candidates
+    return summary, candidates   # 不截斷：攔腰切斷的句子會被當成故障（使用者決定，2026-11-29）
 
 
 @dataclass(frozen=True)
@@ -266,7 +264,7 @@ class Analysis:
     line: str          # 註記的「根因分析」那一行：[LLM 推論] … 或 [未經分析] …
     analyzed: bool     # 是不是通過檢查的 LLM 推論
     reason: str        # 沒通過的原因
-    chain: list[dict[str, Any]]   # 因果鏈與別的解釋：[{source, role, grade, reason, action}]（reason 截到 max_summary_chars）；沒有就是空的
+    chain: list[dict[str, Any]]   # 因果鏈與別的解釋：[{source, role, grade, reason, action}]；沒有就是空的
     failure: str = ""  # 沒有分析的話是哪一種：unreachable（連不上、逾時、回錯誤碼）／rejected（有回答但沒通過檢查）；其餘是空的
 
 
@@ -283,12 +281,10 @@ def analyze_full(incident: Incident, evidence: dict[str, Any], *, api_url: str, 
         answer = call_llm(api_url, api_key, model, prompt, transport, timeout=options.timeout_seconds,
                           temperature=options.temperature, system_prompt=options.system_prompt)
         log.debug("事故 %s LLM 的原始回應：%s", incident.uid, answer)
-        summary, candidates = read_answer(answer, evidence, max_summary_chars=options.max_summary_chars,
-                                          id_pattern=options.id_pattern)
+        summary, candidates = read_answer(answer, evidence, id_pattern=options.id_pattern)
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as e:  # ValueError 含 JSON 解析失敗
         reason = f"{type(e).__name__}: {e}"[:300]
         log.warning("事故 %s 的 LLM 分析沒有採用：%s", incident.uid, reason)
         # 連不上、逾時、回 4xx／5xx 是「LLM 不通」；其餘是它有回答、但格式不對或沒通過幻覺檢查
         return Analysis(fallback, False, reason, [], failure="unreachable" if isinstance(e, httpx.HTTPError) else "rejected")
-    return Analysis(f"[LLM 推論] {summary}", True, "",
-                    [{**step, "reason": step["reason"][:options.max_summary_chars]} for step in candidates])
+    return Analysis(f"[LLM 推論] {summary}", True, "", candidates)

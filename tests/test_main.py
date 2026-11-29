@@ -325,7 +325,7 @@ def test_next_steps_from_the_llm_reach_the_annotation_and_never_trigger_anything
     assert [r for r in rows(w, dbmod.deliveries) if r["channel"] == "remediation"] == []   # 建議不會變成修復請求
     [sent] = [json.loads(r["payload"]) for r in rows(w, dbmod.deliveries) if r["channel"] == "incident_api"]
     # v4：每一步是物件，建議綁在那一步上；等級是代碼（direct／indirect／inference），不是機率
-    assert sent["schema"] == "aiops-lite.incident.v4" and "suggestions" not in sent["root_cause"]
+    assert sent["schema"] == "aiops-lite.incident.v5" and "suggestions" not in sent["root_cause"]
     assert sent["root_cause"]["chain"] == [{"system": "mq-broker", "what": "它的錯誤日誌寫 consumer lag exceeded", "grade": "direct",
                                             "action": "確認 mq-broker 的 lot.dispatch 佇列有沒有消費者，沒有就重啟消費者"}]
     assert sent["root_cause"]["alternatives"] == []

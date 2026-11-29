@@ -62,7 +62,7 @@ class Settings:
     metrics: gather.MetricOptions = gather.MetricOptions()   # 指標走勢；沒設資料源或沒有查詢 = 不查
     id_fields: tuple[str, ...] = ("eqp_id", "lot_id", "carrier_id")
     log_fields: LogFields = LogFields()
-    outputs: outlets.OutputOptions = outlets.OutputOptions()   # 註記以外的出口：事故 API、自動修復（沒設 url = 佔位）
+    outputs: outlets.OutputOptions = outlets.OutputOptions()   # 註記以外的出口：事故 API、自動修復、知識庫（沒設 url = 佔位）
     evidence: gather.EvidenceLimits = gather.EvidenceLimits()
     labels: LabelNames = LabelNames()
     tz: str = "Asia/Taipei"
@@ -176,7 +176,6 @@ FIELDS: tuple[tuple[str, str, str | None, str, Any, Any], ...] = (
     ("llm_model", "llm", "model", TEXT, None, None),
     ("llm.timeout_seconds", "llm", "timeout_seconds", FLOAT, 1, 3600),
     ("llm.temperature", "llm", "temperature", SPECIAL, 0, 2),
-    ("llm.max_summary_chars", "llm", "max_summary_chars", INT, 20, None),
     ("llm.system_prompt", "llm", "system_prompt_file", SPECIAL, None, None),
     ("llm.id_pattern", "llm", "id_pattern", SPECIAL, None, None),
     ("llm_retry_initial_seconds", "llm", "retry_initial_seconds", SPECIAL, 1, None),
@@ -375,23 +374,25 @@ def text(raw: dict[str, Any], key: str, default: str, prefix: str = "") -> str:
 
 
 def output_options(raw: dict[str, Any]) -> outlets.OutputOptions:
-    """outputs：註記以外的兩個出口。url 留空 = 佔位（不送，只把本來會送的內容記進資料庫）。"""
-    out = section(raw, "outputs", {"incident_api", "remediation", "timeout_seconds"})
+    """outputs：註記以外的三個出口。url 留空 = 佔位（不送，只把本來會送的內容記進資料庫）。知識庫（rag）設了 url 也還不送。"""
+    out = section(raw, "outputs", {"incident_api", "remediation", "rag", "timeout_seconds"})
     api = section(out, "incident_api", {"url", "token"}, "outputs.")
     fix = section(out, "remediation", {"url", "token", "enabled"}, "outputs.")
+    rag = section(out, "rag", {"url", "token"}, "outputs.")
     enabled = fix.get("enabled", False)
     if not isinstance(enabled, bool):
         raise ConfigError("outputs.remediation.enabled 要是 true 或 false")
     if enabled and not text(fix, "url", "", "outputs.remediation."):
         raise ConfigError("outputs.remediation.enabled 是 true，但沒有設 outputs.remediation.url")
-    for name, part in (("incident_api", api), ("remediation", fix)):
+    for name, part in (("incident_api", api), ("remediation", fix), ("rag", rag)):
         url = text(part, "url", "", f"outputs.{name}.")
         if url and not url.startswith(("http://", "https://")):
             raise ConfigError(f"outputs.{name}.url 要是 http:// 或 https:// 開頭的網址")
     return outlets.OutputOptions(
         incident_api_url=text(api, "url", "", "outputs.incident_api."), incident_api_token=text(api, "token", "", "outputs.incident_api."),
         remediation_url=text(fix, "url", "", "outputs.remediation."), remediation_token=text(fix, "token", "", "outputs.remediation."),
-        remediation_enabled=enabled, timeout_seconds=number(out, "timeout_seconds", 10.0, 1, 120, "outputs."))
+        remediation_enabled=enabled, rag_url=text(rag, "url", "", "outputs.rag."), rag_token=text(rag, "token", "", "outputs.rag."),
+        timeout_seconds=number(out, "timeout_seconds", 10.0, 1, 120, "outputs."))
 
 
 def service_graph_uid(traces: dict[str, Any]) -> str:

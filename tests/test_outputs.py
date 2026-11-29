@@ -1,8 +1,10 @@
-"""註記以外的兩個出口：事故 API 與自動修復（src/outputs.py）。還沒有真的下游系統，所以這裡的下游都是假的 HTTP 端點；
+"""註記以外的三個出口：事故 API、自動修復、知識庫的佔位（src/outputs.py）。還沒有真的下游系統，所以這裡的下游都是假的 HTTP 端點；
 送出去的格式是這個專案自己定的，沒有跟任何真的系統（告警中心、Conductor）對過。"""
 from __future__ import annotations
 
+import html
 import json
+import logging
 from dataclasses import replace
 
 import httpx
@@ -53,7 +55,7 @@ def test_without_a_url_nothing_is_sent_but_what_would_be_sent_is_kept(world):  #
     w.receive("firing_mq")
     assert w.run(60)["status"] == "ok"            # 沒設任何出口：預設就是佔位，不會連出去（沒有給 transport 也不會出錯）
     [row] = deliveries(w, "incident_api")
-    assert (row["status"], row["attempts"], row["payload"]["event"], row["payload"]["schema"]) == ("placeholder", 0, "opened", "aiops-lite.incident.v4")
+    assert (row["status"], row["attempts"], row["payload"]["event"], row["payload"]["schema"]) == ("placeholder", 0, "opened", "aiops-lite.incident.v5")
     assert row["payload"]["incident"]["services"] == ["mq-broker"] and row["payload"]["root_cause"]["analyzed"] is True
     w.run(120)                                    # 沒有變化的續跑：不多記一筆
     assert len(deliveries(w, "incident_api")) == 1 and deliveries(w, "remediation") == []
@@ -83,6 +85,18 @@ def test_incident_api_gets_opened_updated_and_closed_once_each(world):  # noqa: 
     assert first["grafana"]["tag"] == f"aiops-incident:{first['incident']['uid']}" and isinstance(first["grafana"]["annotation_id"], int)
     assert last["incident"]["status"] == "closed" and last["incident"]["ended_at"] and len(last["incident"]["alerts"]) == 2
     assert {r["status"] for r in deliveries(w, "incident_api")} == {"sent"}
+
+
+def test_the_incident_api_carries_the_same_explore_links_as_the_annotation(world):  # noqa: F811
+    """v5（2026-11-29）：派工那一端要能直接打開 Grafana Explore。網址是程式組的、跟註記上「快速檢視」那一行同一份，不經 LLM。"""
+    w = world
+    transport, seen = downstream()
+    w.receive("firing_mq")
+    w.run(60, settings=replace(w.settings, outputs=API), outputs=transport)
+    [sent] = [json.loads(r.content) for r in seen]
+    assert sent["schema"] == "aiops-lite.incident.v5" and [x["name"] for x in sent["explore"]] == ["Logs"]   # 這個世界只設了日誌
+    url = sent["explore"][0]["url"]
+    assert url.startswith(w.settings.grafana_url.rstrip("/") + "/explore?") and html.escape(url, quote=True) in next(iter(w.fake.annotations.values()))["text"]
 
 
 def test_a_failed_delivery_is_retried_and_does_not_block_the_annotation(world):  # noqa: F811
@@ -280,3 +294,35 @@ def test_outputs_are_read_from_config_and_default_to_placeholders():
 def test_bad_output_settings_are_rejected_at_startup(extra, message):
     with pytest.raises(ConfigError, match=message):
         Settings.from_dict({**MINIMAL, **extra})
+
+
+# ── 知識庫（佔位） ──
+
+def test_the_knowledge_base_only_records_closed_analyzed_incidents_and_never_sends_even_with_a_url(world, caplog):  # noqa: F811
+    """還沒有實作送出（使用者決定，2026-11-29）：結案、經過分析的事故記一筆佔位；設了網址也不送，只記一行 log。"""
+    w = world
+    transport, seen = downstream()
+    settings = replace(w.settings, outputs=OutputOptions(rag_url="http://kb.test/api/index", rag_token="k"))
+    w.receive("firing_mq")
+    w.run(60, settings=settings, outputs=transport)
+    assert deliveries(w, "rag") == []                                     # 還沒結案：不記
+    w.receive("resolved_mq")
+    w.run(120, settings=settings, outputs=transport)
+    with caplog.at_level(logging.INFO, logger="aiops_lite.outputs"):
+        w.run(120 + 301, settings=settings, outputs=transport)            # 結案
+        w.run(900, settings=settings, outputs=transport)                  # 沒變：不多記
+    [row] = deliveries(w, "rag")
+    assert (row["status"], row["payload"]["schema"], row["payload"]["event"]) == ("placeholder", "aiops-lite.rag.index.v1", "closed")
+    assert row["payload"]["root_cause"]["analyzed"] is True and row["payload"]["incident"]["status"] == "closed"
+    assert seen == []                                                     # 一個請求都沒送（事故 API 沒設網址，也是佔位）
+    assert sum("還沒有實作" in r.getMessage() for r in caplog.records) == 1
+
+
+def test_an_incident_that_was_never_analyzed_is_not_given_to_the_knowledge_base():
+    from tests.test_explore_links import incident
+    closed = incident("mq-broker", closed=True)
+    closed.analyzed = False
+    assert outputs.rag_payload(closed, "http://g") is None
+    closed.analyzed = True
+    assert outputs.rag_payload(closed, "http://g", [("Logs", "http://g/explore?x")])["explore"] == [{"name": "Logs", "url": "http://g/explore?x"}]
+    assert outputs.rag_payload(incident("mq-broker"), "http://g") is None   # 還沒結案
