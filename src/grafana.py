@@ -44,6 +44,11 @@ class GrafanaError(Exception):
     """Grafana 連不上、Token 沒權限、回應不是預期的格式。"""
 
 
+class GrafanaUnreachable(GrafanaError):
+    """重試之後還是連不上、逾時、或一直回 429／502／503／504：這個來源現在不通，不是某一條查詢寫錯。
+    要對同一個來源連發很多條查詢的地方（指標走勢）看到它就該停，不要每一條都再等一次逾時。"""
+
+
 class WebhookError(ValueError):
     """推進來的內容不是 Grafana 告警 webhook 的格式：整包拒收（HTTP 400）。"""
 
@@ -146,7 +151,7 @@ class Grafana:
             except ValueError as e:
                 raise GrafanaError(f"{method} {path} 回的不是 JSON：{r.text[:200]}") from e
             return (r.status_code, data) if with_status else data
-        raise GrafanaError(f"{method} {path} 重試後仍失敗：{last}")
+        raise GrafanaUnreachable(f"{method} {path} 重試後仍失敗：{last}")
 
     # ── 指標（經 Grafana 的資料源代理查 VictoriaMetrics；資料源在 Grafana 上是 Prometheus 型別）──
 

@@ -193,7 +193,9 @@ def overview(evidence: dict[str, Any], log_fields: Any, error_levels: tuple[str,
     related = [e for e in evidence["edges"] if e["upstream"] in systems and e["downstream"] in systems]
     touching = [e for e in evidence["edges"] if e["upstream"] in systems or e["downstream"] in systems]
     further = len(evidence["edges"]) - len(touching)   # 兩跳的（兩端都沒有告警）
-    timed = sum(1 for e in evidence["edges"] if "latency_from" in e)
+    # 「其中 N 條有延遲」只數這一句前面數的那幾條（兩端都在告警的；沒有的話是連到這個系統的），不是全部的邊：
+    # 數全部會寫出「關係邊 1 條；其中 2 條有延遲」（壓測找到的，2026-11-29）
+    timed = sum(1 for e in (related or touching) if "latency_from" in e)
     extra = "".join([f"，另有隔一個系統的 {further} 條" if further else "", f"；其中 {timed} 條有延遲與基線" if timed else ""])
     if related:
         out["have"].append(f"這些系統之間的關係邊 {len(related)} 條{extra}")

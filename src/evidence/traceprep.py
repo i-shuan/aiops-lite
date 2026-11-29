@@ -62,9 +62,11 @@ def summarize_trace(trace: dict[str, Any], trace_id: str, limits: EvidenceLimits
     failed_parents = {sp["parent"] for sp in spans if sp["failed"] and sp["parent"]}
     spans.sort(key=lambda sp: sp["start"])
     t0 = spans[0]["start"]
-    keep = [sp for sp in spans if sp["failed"] or sp["parent"] is None]          # 失敗的與入口一定留
-    keep += [sp for sp in spans if sp not in keep][:max(0, limits.max_trace_spans - len(keep))]
-    keep = sorted(keep[:limits.max_trace_spans], key=lambda sp: sp["start"])
+    # 放不下時留誰（每一級裡照開始時間）：入口 → 源頭的失敗點（origin：失敗、底下沒有別的失敗）→ 其餘失敗的 → 其他。
+    # 錯誤一層層往上傳時失敗的 span 可以比上限多；源頭在最底下、開始得最晚，只照時間截會先丟掉它，
+    # 依據等級的「直接證據」與 [未經分析] 的「呼叫鏈停在」就都沒了（壓測找到的，2026-11-29）
+    rank = lambda sp: 0 if sp["parent"] is None else 1 if sp["failed"] and sp["id"] not in failed_parents else 2 if sp["failed"] else 3
+    keep = sorted(sorted(spans, key=rank)[:limits.max_trace_spans], key=lambda sp: sp["start"])   # sorted 是穩定的：同一級維持時間順序
     rows = []
     for sp in keep:
         row = {"service": sp["service"], "span": sp["name"],

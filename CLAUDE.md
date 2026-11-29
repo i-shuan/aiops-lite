@@ -54,7 +54,7 @@ server（HTTP 服務與排程；流程只呼叫 main 的那一輪，另外直接
 | `src/server.py` | 收 Webhook（Bearer 驗證、先落地再回 200）、debounce、單一工作執行緒、`/healthz` |
 | `src/main.py` | 「一輪」的流程 |
 | `src/config.py` | 讀 `config.yaml`（嚴格檢查）：`Settings`、一般設定的對照表 `FIELDS`（欄位、區段、鍵、型別、範圍）與 `from_dict` |
-| `src/grafana.py` | 解析 Webhook、對 Grafana 的 HTTP（重試、錯誤訊息）、資料源代理的通道（`Channel`／`DatasourceProxy`：代理路徑的前綴只寫在這裡）、指標查詢、註記 |
+| `src/grafana.py` | 解析 Webhook、對 Grafana 的 HTTP（重試、錯誤訊息；重試後還是不通丟 `GrafanaUnreachable`：要對同一個來源連發很多條查詢的地方看到它就停，不准每一條都再等一次逾時）、資料源代理的通道（`Channel`／`DatasourceProxy`：代理路徑的前綴只寫在這裡）、指標查詢、註記 |
 | `src/logs.py` | 日誌來源的介面（`LogStore`）與兩種實作（VictoriaLogs、Elasticsearch）：同一組方法，回同一種形狀 |
 | `src/traces.py` | Trace 來源的介面（`TraceStore`）與兩種實作（VictoriaTraces、Tempo）：同一組方法，回同一種形狀（Jaeger 的） |
 | `src/graph.py` | 系統之間的關係。查詢與算術：讀 Tempo 的 service graph（含延遲邊列表：事故期間與事故前的請求量、失敗率、p95、平均）、從日誌找提到的系統（只提供事實，要不要合併由 `grouping.failing_links` 決定）；子圖裁切：`prune`（兩跳、排序、上限，純函式）。格式化給 LLM 在 `evidence.relation` |
@@ -80,7 +80,7 @@ server（HTTP 服務與排程；流程只呼叫 main 的那一輪，另外直接
  * **要調門檻、時間、欄位名稱、標籤名稱？** 不寫程式：改 `config.yaml`（Helm 是 `values.yaml` 或 `extraConfig`）。可調項目見 `config.example.yaml`，內部常數見 `README.md` 第 10 節。
  * **要讓某個系統的告警進來？** 不寫程式：在公司 Grafana 的規則貼標籤、設通知路由（`README.md` 第 9、11 節）。
  * **要讓指標走勢成為 RCA 證據？** 不寫程式：`config.yaml` 的 `metrics.queries` 加一條查詢。全部的輸入與最理想的狀態見 `README.md` 第 9 節。
- * **要改提示詞、或改證據交給 LLM 之前的處理？** 先照 `README.md` 第 12 節跑評估量出現況，改完再跑，數字記進那一節的表。留出的案例變差就不合併；不准為了讓留出的案例過關去調程式。前處理只能歸類與計數，不准貼「暴增」「雜訊」這類要門檻的標籤。
+ * **要改提示詞、或改證據交給 LLM 之前的處理？** 先照 `README.md` 第 12 節跑評估量出現況，改完再跑，數字記進那一節的表。合併的門檻是**防大崩壞**（使用者決定，2026-11-29，取代原本「留出只要變差就不合併」）：只有明顯退步才擋——開發用或留出的整體答對次數掉超過 10%，或改前穩定（5/5）的案例改後錯 2 次以上；掉 1～2 次在模型的正常浮動內，不擋，照實記進表、寫明是哪個案例。改動沒有動到提示詞與證據的內容時，這種小幅浮動不用加跑來證明。不准為了讓留出的案例過關去調程式。前處理只能歸類與計數，不准貼「暴增」「雜訊」這類要門檻的標籤。
  * **要讓日誌成為 RCA 證據？** 不寫程式：照 `README.md` 第 9 節的統一欄位規範送進 VictoriaLogs 或 Elasticsearch，範例在 `deploy/fluent-bit/`。
  * **要加新的設定項？** `src/config.py` 的 `Settings` 加欄位、`FIELDS` 加一列（型別與範圍）；清單或彼此有關的檢查才寫進 `from_dict`，同步更新 `config.example.yaml`、`README.md` 第 10 節、Helm `values.yaml`。
  * **要算時間窗或組 PromQL？** 用 `src/promql.py`（`Window`、`increase`／`quantile`／`mean`、`round4`、`ratio`），不要在各模組各寫一份。

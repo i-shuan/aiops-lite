@@ -121,15 +121,24 @@ def observe(settings: Settings, grafana: Grafana, db: Database, firing: list[gro
     return grouping.failing_links(alerting, graph_edges=graph_edges, trace_calls=failing_calls, log_mentions=mentioned), graph_edges
 
 
+# 一次從資料庫取幾條關係當候選，再交給 graph.prune 挑 20 條。查詢量與記憶體的上限：一個系統連的關係比這還多時，
+# 超過的照「最近看到」截掉（那些就排不進延遲的排序）。壓測用的是 150 條的中心節點；500 這個數字未驗證泛化
+RELATION_CANDIDATES = 500
+
+
 def relations_for(settings: Settings, db: Database, incident: grouping.Incident, graph_edges: list[dict[str, Any]],
                   now: datetime) -> list[dict[str, Any]]:
     """跟這張事故的系統有關、學到過的關係（給 LLM 當線索），最多 gather.MAX_RELATIONS 條。這裡只讀資料庫：
-    直接連到事故系統的（一跳），再加上那些鄰居自己連到的（兩跳）；要取哪幾條、照什麼順序交給 graph.prune（純函式）。"""
+    直接連到事故系統的（一跳），再加上那些鄰居自己連到的（兩跳）；要取哪幾條、照什麼順序交給 graph.prune（純函式）。
+    從資料庫取的是候選（最多 RELATION_CANDIDATES 條），不是最後的 20 條：一個系統連了很多條關係時，要讓延遲變最多的那幾條
+    進得了 prune 的排序。一跳的已經夠 MAX_RELATIONS 條就不查兩跳：prune 一律把一跳的排前面，兩跳的本來就進不去。"""
     if not settings.graph_retention_days:
         return []
-    first = db.calls_touching(incident.services, now, settings.graph_retention_days, gather.MAX_RELATIONS)
-    neighbors = sorted({n for row in first for n in (row["caller"], row["callee"])} - set(incident.services))
-    second = db.calls_touching(neighbors, now, settings.graph_retention_days, gather.MAX_RELATIONS) if neighbors else []
+    first = db.calls_touching(incident.services, now, settings.graph_retention_days, RELATION_CANDIDATES)
+    second: list[dict[str, Any]] = []
+    if len(first) < gather.MAX_RELATIONS:
+        neighbors = sorted({n for row in first for n in (row["caller"], row["callee"])} - set(incident.services))
+        second = db.calls_touching(neighbors, now, settings.graph_retention_days, RELATION_CANDIDATES) if neighbors else []
     return graph.prune(first, second, graph_edges, gather.MAX_RELATIONS)
 
 
