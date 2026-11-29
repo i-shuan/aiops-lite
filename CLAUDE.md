@@ -62,7 +62,7 @@ server（HTTP 服務與排程；流程只呼叫 main 的那一輪，另外直接
 | `src/grouping.py` | 收斂（純函式）：同實體合併、有連結的併成一張、併入進行中事故、結案；**哪些連結可以拿來合併的規則也在這裡**（`failing_links`） |
 | `src/evidence.py` | 收集證據（日誌、呼叫鏈含訊息佇列的連結、指標走勢、系統關係）、證據概況、依據等級的判定（`evidence_grade`）。別的模組用 `from src import evidence as gather` 引用（區域變數常叫 evidence） |
 | `src/rca.py` | 組 Prompt、呼叫 LLM、幻覺檢查、下一步建議。只產生結構化的結果，不排版 |
-| `src/report.py` | 註記上每一行的寫法都在這裡（純函式）：因果鏈與別的解釋的寫法、等級的字樣、下一步建議、LLM 不通時的說明與證據列表、整份註記的組裝 |
+| `src/report.py` | 註記上每一行的寫法都在這裡（純函式）：因果鏈與別的解釋的寫法、等級的字樣、下一步建議、LLM 不通時的說明與證據列表、整份註記的組裝。事故上結構化的分析結果（`chain`、`next_steps`、`failure_kind`、`facts`、`evidence_brief`）→ 文字只在 `notes()`；別的模組要用分析結果就讀結構化的欄位，**不准反過來拆註記的文字** |
 | `src/outputs.py` | 註記以外的兩個出口：事故 API、修復請求（含佔位、不重送、重試） |
 | `src/db.py` | SQLAlchemy Core（SQLite／PostgreSQL），啟動自動建表與補欄位 |
 

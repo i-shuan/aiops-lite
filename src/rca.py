@@ -249,8 +249,8 @@ class Analysis:
     line: str          # 註記的「根因分析」那一行：[LLM 推論] … 或 [未經分析] …
     analyzed: bool     # 是不是通過檢查的 LLM 推論
     reason: str        # 沒通過的原因
-    candidates: str    # 註記上「經過」與「另一種可能」的幾行（report.chain_text）；沒有就是空字串
-    actions: str = ""  # 註記上「下一步建議｜…」那一行（actions_text）；沒有就是空字串
+    chain: list[dict[str, Any]]   # 因果鏈與別的解釋：[{source, role, grade, reason}]（reason 截到 max_summary_chars）；沒有就是空的
+    next_steps: list[str] = ()    # 下一步建議（read_actions）；沒有就是空的
     failure: str = ""  # 沒有分析的話是哪一種：unreachable（連不上、逾時、回錯誤碼）／rejected（有回答但沒通過檢查）；其餘是空的
 
 
@@ -260,7 +260,7 @@ def analyze_full(incident: Incident, evidence: dict[str, Any], *, api_url: str, 
     """問 LLM 並檢查回答。任何失敗都退回原始摘要（沒有可能原因），不丟例外。"""
     fallback = f"[未經分析] {report.raw_summary(incident)}"
     if not api_url or not model:
-        return Analysis(fallback, False, "沒有設定 llm.url、llm.model", "")
+        return Analysis(fallback, False, "沒有設定 llm.url、llm.model", [])
     try:
         prompt = build_prompt(evidence, overview_text)
         log.debug("事故 %s 送給 LLM 的內容：\n%s", incident.uid, prompt)
@@ -273,6 +273,7 @@ def analyze_full(incident: Incident, evidence: dict[str, Any], *, api_url: str, 
         reason = f"{type(e).__name__}: {e}"[:300]
         log.warning("事故 %s 的 LLM 分析沒有採用：%s", incident.uid, reason)
         # 連不上、逾時、回 4xx／5xx 是「LLM 不通」；其餘是它有回答、但格式不對或沒通過幻覺檢查
-        return Analysis(fallback, False, reason, "", failure="unreachable" if isinstance(e, httpx.HTTPError) else "rejected")
-    return Analysis(f"[LLM 推論] {summary}", True, "", report.chain_text(candidates, options.max_summary_chars),
-                    report.actions_text(read_actions(answer, evidence, id_pattern=options.id_pattern)))
+        return Analysis(fallback, False, reason, [], failure="unreachable" if isinstance(e, httpx.HTTPError) else "rejected")
+    return Analysis(f"[LLM 推論] {summary}", True, "",
+                    [{**step, "reason": step["reason"][:options.max_summary_chars]} for step in candidates],
+                    read_actions(answer, evidence, id_pattern=options.id_pattern))

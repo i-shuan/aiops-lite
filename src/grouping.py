@@ -53,9 +53,17 @@ class Incident:
     annotated: bool = False          # 目前的內容寫回 Grafana 了沒（沒寫成功下一輪補）
     llm_failures: int = 0            # LLM 分析連續失敗幾次（成功就歸零）；退避用
     llm_next_try: datetime | None = None  # 退避中：這個時間之前不再查日誌、不再打 LLM
-    candidates: str = ""             # 註記上根因分析底下的列點（LLM 列的、程式檢查過的）；沒有就是空的
-    evidence_note: str = ""          # 註記上「證據｜…」那一行：已有哪些、缺哪些與原因、沒接哪些（程式產生）
-    suggestions: str = ""            # 註記上「下一步建議｜…」那一行：LLM 建議值班人員接著確認或處理什麼（只是文字，程式不會執行）
+    # ── 分析的結果（結構化）：這幾個欄位是事實的來源。別的地方（事故 API、退避）只讀這裡，不准反過來拆註記的文字 ──
+    chain: list[dict[str, Any]] = field(default_factory=list)  # 因果鏈與別的解釋：[{source, role（chain／alternative）, grade, reason}]，
+    #                                                            # 照註記上的順序；reason 已經截好長度
+    next_steps: list[str] = field(default_factory=list)  # LLM 的下一步建議（只是給人看的文字，程式不會執行）
+    failure_kind: str = ""           # 第 2 行現在是哪一種「沒有經過分析」：unreachable／rejected；空的 = 不是 LLM 失敗
+    facts: list[str] = field(default_factory=list)   # LLM 失敗時直接列在註記上的證據（「・告警：」那一行以外的；程式收集的原文與筆數）
+    evidence_brief: str = ""         # 「證據｜…」那一行：已有哪些、缺哪些與原因、沒接哪些（程式產生）
+    # ── 上面那幾個欄位排好版的文字：只由 report.notes() 產生，存進資料庫、寫註記時照用 ──
+    candidates: str = ""             # 「經過｜…」「↳ …」「另一種可能｜…」那幾行
+    evidence_note: str = ""          # LLM 失敗時直接列的證據（・…）加上「證據｜…」那一行
+    suggestions: str = ""            # 「下一步建議｜…」那一行
     actions_note: str = ""           # 註記上「自動修復｜…」那一行：請下游跑了哪些修復流程、狀態（程式產生；沒有就是空的）
     changed: bool = field(default=False, compare=False)  # 這一輪有沒有變（只活在記憶體，不存檔）
     fresh: bool = field(default=False, compare=False)    # 這一輪成員或嚴重度變了（只活在記憶體）：要重新分析

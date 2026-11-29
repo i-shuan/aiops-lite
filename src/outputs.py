@@ -63,7 +63,6 @@ def incident_payload(incident: Incident, grafana_url: str, event: str) -> dict[s
     alerts = sorted(({"fingerprint": fp, "rule_uid": m["rule_uid"], "title": m["title"], "service": m["service"],
                       "severity": m["severity"], "status": m["status"], "starts_at": _iso(m["starts_at"])}
                      for fp, m in incident.signals.items()), key=lambda a: (a["starts_at"] or "", a["fingerprint"]))
-    lines = [line for line in incident.candidates.splitlines() if line.strip()]
     return {"schema": "aiops-lite.incident.v3", "event": event,   # v3：candidates 換成 chain（由原因到現象）與 alternatives
             "incident": {"uid": incident.uid, "status": incident.status, "severity": incident.severity, "services": incident.services,
                          "started_at": _iso(incident.started_at), "ended_at": _iso(incident.ended_at),
@@ -71,10 +70,10 @@ def incident_payload(incident: Incident, grafana_url: str, event: str) -> dict[s
             # analyzed=false 時 summary 是原始摘要（[未經分析]），chain 與 alternatives 是空的。
             # chain 是因果鏈的每一步（由原因到現象），每一步結尾的括號是程式判定的依據等級（不是機率）；alternatives 是別的解釋
             "root_cause": {"analyzed": incident.analyzed, "summary": incident.summary,
-                           "chain": [line.removeprefix("經過｜").removeprefix("↳ ") for line in lines if not line.startswith(report.ALTERNATIVE)],
-                           "alternatives": [line.removeprefix(report.ALTERNATIVE) for line in lines if line.startswith(report.ALTERNATIVE)],
+                           "chain": [report.step_text(s) for s in incident.chain if s.get("role") != "alternative"],
+                           "alternatives": [report.step_text(s) for s in incident.chain if s.get("role") == "alternative"],
                            # LLM 建議值班人員接著確認或處理什麼。只是給人看的文字：下游不應該拿它自動執行任何操作
-                           "suggestions": incident.suggestions.removeprefix("下一步建議｜")},
+                           "suggestions": report.actions_body(incident.next_steps)},
             "evidence": incident.evidence_note,
             "grafana": {"url": grafana_url, "annotation_id": incident.annotation_id, "tag": f"aiops-incident:{incident.uid}"}}
 

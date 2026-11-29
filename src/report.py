@@ -91,11 +91,17 @@ def alerts_fact(incident: Incident) -> str:
 
 def evidence_facts(incident: Incident, evidence: dict[str, Any]) -> list[str]:
     """LLM 沒有分析的時候直接貼在註記上的幾行證據。全部是程式收集到的原文與筆數，沒有推論、沒有排名次：
-    第一行是哪些告警響了；再來是錯誤種類（事故前沒出現過的排前面，再照事故期間的筆數）；最後一行是呼叫鏈最底層的失敗點。"""
+    第一行是哪些告警響了（alerts_fact）；其餘見 collected_facts。"""
+    return [alerts_fact(incident), *collected_facts(evidence)]
+
+
+def collected_facts(evidence: dict[str, Any]) -> list[str]:
+    """evidence_facts 在「・告警：」那一行之後的幾行：錯誤種類（事故前沒出現過的排前面，再照事故期間的筆數）；
+    最後一行是呼叫鏈最底層的失敗點。告警那一行不在這裡：它跟著事故現在的成員走，排版時（notes）才產生。"""
     clip = lambda text: " ".join(str(text).split())[:FACT_CHARS]
-    lines = [alerts_fact(incident)]
+    lines: list[str] = []
     chain = next((sp for c in evidence.get("call_chains") or [] for sp in c["spans"] if sp.get("origin")), None)
-    room = MAX_FACT_LINES - 1 - (1 if chain else 0)
+    room = MAX_FACT_LINES - 1 - (1 if chain else 0)   # 告警那一行佔一行
     patterns = sorted(evidence.get("error_patterns") or [], key=lambda r: (not r.get("new", False), -r.get("during", 0)))
     for r in patterns[:room]:
         if "during" not in r:
@@ -121,12 +127,19 @@ def failure_line(kind: str, failures: int, retry_seconds: int) -> str:
             f"以下是程式收集到的證據，沒有經過推論：")
 
 
-def chain_text(steps: list[dict[str, Any]], max_chars: int = 300) -> str:
+def step_text(step: dict[str, Any], max_chars: int | None = None) -> str:
+    """因果鏈的一步（或一個別的解釋）：「系統：發生了什麼（依據等級）」。事故 API 的 chain／alternatives 每一項也是這個寫法。
+    max_chars 是 None = 不截（存在事故上的 reason 已經截好了）。"""
+    reason = step["reason"] if max_chars is None else step["reason"][:max_chars]
+    return f"{step['source']}：{reason}（{GRADE_TEXT[step['grade']]}）"
+
+
+def chain_text(steps: list[dict[str, Any]], max_chars: int | None = 300) -> str:
     """因果鏈與別的解釋寫成註記上的幾行。鏈由原因到現象：第一步「經過｜…」，之後每一步「↳ …」；別的解釋「另一種可能｜…」。
     每一行最後是依據等級（程式判定的，見 evidence.evidence_grade）。"""
     out, first = [], True
     for step in steps:
-        body = f"{step['source']}：{step['reason'][:max_chars]}（{GRADE_TEXT[step['grade']]}）"
+        body = step_text(step, max_chars)
         if step.get("role") == "alternative":
             out.append(f"{ALTERNATIVE}{body}")
         else:
@@ -135,6 +148,20 @@ def chain_text(steps: list[dict[str, Any]], max_chars: int = 300) -> str:
     return "\n".join(out)
 
 
+def actions_body(actions: list[str]) -> str:
+    """「1) …；2) …」：註記上那一行去掉開頭的「下一步建議｜」，事故 API 的 suggestions 也是這個。"""
+    return "；".join(f"{n}) {line}" for n, line in enumerate(actions, 1))
+
+
 def actions_text(actions: list[str]) -> str:
     """註記上的那一行：下一步建議｜1) …；2) …"""
-    return "下一步建議｜" + "；".join(f"{n}) {line}" for n, line in enumerate(actions, 1)) if actions else ""
+    return "下一步建議｜" + actions_body(actions) if actions else ""
+
+
+def notes(incident: Incident) -> tuple[str, str, str]:
+    """事故上結構化的分析結果 → 註記上那幾行的文字 (candidates, suggestions, evidence_note)。只有這裡產生；
+    別的地方要用分析的結果就讀結構化的欄位（chain、next_steps、failure_kind、facts、evidence_brief），不准反過來拆這些文字。
+    LLM 失敗時（failure_kind 不是空的）證據的幾行在前：第一行是事故現在的成員有哪些告警響了。"""
+    facts = [alerts_fact(incident), *incident.facts] if incident.failure_kind else []
+    note = "\n".join(line for line in (*facts, incident.evidence_brief) if line)
+    return chain_text(incident.chain, None), actions_text(incident.next_steps), note

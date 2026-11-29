@@ -380,25 +380,26 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 - 錯誤與警告共用 `logs.max_hits`：警告很多時最新的那一批可能大半是警告，較早的錯誤靠「各系統最早的幾筆」補。
 - 時間線靠各系統的時間戳排序，沒有對時的話先後可能是錯的；指標走勢的基準是事故前的中位數，事故前就在爬升的序列倍數會偏小。
 - 只認同一個 Grafana 組織、一個副本；Tempo 收到 Trace 後要 8～40 秒才搜得到（用編號取則立刻取得到）。
+- **已知 bug（還沒修）**：上次是「LLM 的回答沒有通過檢查」，退避期間又有新告警加入時，第 2 行會被改寫成「LLM 目前連不上」。
 
 ## 15. 檔案
 
 | 檔案 | 行數 | 職責 |
 | --- | --- | --- |
 | `src/server.py` | 219 | 收 Webhook、debounce、單一工作執行緒、`/healthz` |
-| `src/main.py` | 307 | 一輪的流程 |
+| `src/main.py` | 315 | 一輪的流程 |
 | `src/config.py` | 394 | 讀 `config.yaml`（嚴格檢查） |
 | `src/grafana.py` | 213 | 解析 Webhook、對 Grafana 的 HTTP、資料源代理的通道（`DatasourceProxy`）、指標查詢、註記 |
 | `src/logs.py` | 294 | 日誌來源的介面 `LogStore` 與兩種實作，同一種形狀 |
 | `src/traces.py` | 164 | Trace 來源的介面 `TraceStore` 與兩種實作，統一成 Jaeger 的形狀 |
 | `src/graph.py` | 205 | service graph（含延遲邊列表）、日誌指名、子圖裁切 `prune`；只提供事實 |
 | `src/promql.py` | 71 | 時間窗 `Window`、PromQL 組裝、捨入、倍數（純函式） |
-| `src/grouping.py` | 181 | 收斂、結案、哪些連結可以合併（`failing_links`）（純函式） |
+| `src/grouping.py` | 189 | 收斂、結案、哪些連結可以合併（`failing_links`）（純函式） |
 | `src/evidence.py` | 779 | 收集證據、證據概況、依據等級的判定 |
-| `src/rca.py` | 278 | 組提示詞、呼叫 LLM、檢查回答、下一步建議（不排版） |
-| `src/report.py` | 140 | 註記上每一行的寫法與整份註記的組裝 |
-| `src/outputs.py` | 161 | 事故 API、修復請求（佔位、不重送、重試） |
-| `src/db.py` | 286 | 建表與自動補欄位 |
+| `src/rca.py` | 279 | 組提示詞、呼叫 LLM、檢查回答、下一步建議（不排版） |
+| `src/report.py` | 167 | 註記上每一行的寫法與整份註記的組裝；結構化的分析結果 → 文字只在 `notes()` |
+| `src/outputs.py` | 160 | 事故 API、修復請求（佔位、不重送、重試） |
+| `src/db.py` | 291 | 建表與自動補欄位 |
 
 另外：`config.example.yaml`（設定的完整說明）、`deploy/helm/aiops-lite`、`deploy/fluent-bit/`（三個系統的範例）、`dashboards/`、
 `eval/`（評估）、`tests/`（`tests/fixtures/grafana13/README.md` 寫每份錄下來的樣本怎麼錄的）、`demo/README.md`（Grafana 實際畫面）。
