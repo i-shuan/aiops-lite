@@ -109,23 +109,97 @@ Grafana、只跑 1 個副本。多個 cluster 或廠區共用一個 Grafana 時�
 `metrics.lookback_minutes`（60）分鐘查到現在，基準是事故開始前那一段的中位數。另外提示詞裡「事故期間幾分鐘」（`count_windows.during_minutes`）
 是四捨五入，`window_minutes` 是無條件進位，兩者可能差 1（已知不一致，之後收斂）。任何一包撈不到都不擋分析，原因寫進補充說明。
 
-| 包 | 內容 | 怎麼來 |
-| --- | --- | --- |
-| 0 | 證據概況：已有什麼、缺什麼與原因、沒接什麼 | 程式統計；註記最後一行是它的精簡版 |
-| 1 | 收斂的告警（依開始時間，帶觸發當下的數值） | Webhook |
-| 2 | 系統關係（含延遲邊列表） | 第 5 節 |
-| 3 | 錯誤日誌樣本：同類去重，留最早的一筆**原文**，附同類筆數，以及訊息裡會變的數字在同類樣本中的範圍（`numbers_in_sample`：最早那一筆的數字只是剛好的值）；另外每個系統各取最早的 3 筆，大量報錯的系統不會把別人擠掉 | 時間區間內**錯誤與警告一次查詢**，最多 `logs.max_hits`（100）筆，再照等級分開 |
-| 3p | **時間窗之前最後一筆錯誤**：時間窗內沒有錯誤日誌的系統，往回（最多 24 小時）找它最後一筆錯誤，給原文與「比時間窗的起點早幾分鐘」；這段時間也沒有就寫沒有 | 每個這樣的系統一次查詢（最多 5 個）。「時間窗內查無資料」不等於沒送日誌、也不等於無關；程式不擴大時間窗、不判斷相不相關，也不拉高依據等級 |
-| 3d | 主要的錯誤種類在事故期間與事故前各幾筆（`new=true`＝事故前一筆都沒有） | 一次計數查詢。只給數字，不貼「暴增」「雜訊」 |
-| 3e | 警告：同樣歸類與計數 | 跟錯誤同一次撈回來的 |
-| 4 | 機台、批號、載具的出現次數 | 錯誤日誌的 `logs.id_fields` |
-| 5 | 批號／載具的跨系統時間線（不限等級、不限系統；只代表先後，不代表因果） | 出現最多次的關聯碼回頭撈 |
-| 6 | 呼叫鏈：**只取失敗的 Trace**，標出最底層的失敗點；經訊息佇列的那一段標 `via=messaging` | 先用錯誤日誌裡的 trace id 直接取，不夠才搜尋 |
-| 6b | 同一個請求的日誌，**不限等級**（INFO 只在這裡撈：量小、一定跟出事的請求有關） | 用呼叫鏈的 trace id 回頭撈；日誌沒記 trace id 就沒有這一包，註記不提 |
-| 7 | 指標走勢：事故前的基準（中位數）、事故期間的最小／最大／最後、倍數、抽樣的點 | `metrics.queries` 設定的查詢 |
+證據層只撈資料、歸類與計數、做算術，不設「算不算異常」的門檻。每一包都有上限（括號是預設值，後面是 `config.yaml` 的鍵），
+訊息文字一律截到 300 字（`llm.max_message_chars`）。包的編號就是提示詞裡的段落順序。
+
+| 包 | JSON 的鍵 | 內容 | 怎麼來 | 上限 | 什麼時候有 |
+| --- | --- | --- | --- | --- | --- |
+| 0 | — | 證據概況：已有什麼、缺什麼與原因、沒接什麼 | 程式統計；註記最後一行是它的精簡版 | — | 一定有 |
+| 1 | `anomalies` | 收斂的告警（依開始時間，帶觸發當下的數值） | Webhook | 收斂進來的全部 | 一定有 |
+| 2 | `edges` | 系統關係（含延遲邊列表） | 第 5 節 | 先取 500 條候選，裁成兩跳內 20 條 | 一定有（可能是空的） |
+| 3 | `error_logs` | 錯誤日誌樣本：同類去重，留最早的一筆**原文**，附同類筆數；另外每個系統各取最早的 3 筆放進樣本，大量報錯的系統不會把別人擠掉 | 時間區間內**錯誤與警告一次查詢**，再照等級分開 | 撈 100 筆（`logs.max_hits`），留 20 種（`llm.max_log_samples`） | 一定有（可能是空的） |
+| 3p | `last_errors` | **時間窗之前最後一筆錯誤**：時間窗內沒有錯誤日誌的系統，往回找它最後一筆錯誤，給原文與「比時間窗的起點早幾分鐘」；這段時間也沒有就寫沒有 | 每個這樣的系統一次查詢。「時間窗內查無資料」不等於沒送日誌、也不等於無關；程式不擴大時間窗、不判斷相不相關，也不拉高依據等級 | 往回 24 小時、5 個系統、各一筆 | 有找到才有 |
+| 3d | `error_patterns` | 主要的錯誤種類在事故期間與事故前各幾筆（`new=true`＝事故前一筆都沒有），以及訊息裡會變的數字在同類樣本中的範圍（`numbers_in_sample`：最早那一筆的數字只是剛好的值） | 一次計數查詢。只給數字，不貼「暴增」「雜訊」 | 6 種（`llm.max_log_patterns`）；數字範圍每種 5 個 | 有才有 |
+| 3e | `warnings` | 警告：同樣歸類與計數 | 跟錯誤同一次撈回來的 | 5 種（`llm.max_warn_patterns`） | 有才有 |
+| 4 | `id_counts` | 機台、批號、載具的出現次數 | 錯誤日誌的 `logs.id_fields` | 每種前 10 名（`llm.top_ids`） | 一定有 |
+| 5 | `timelines` | 批號／載具的跨系統時間線（不限等級、不限系統；只代表先後，不代表因果） | 出現最多次的關聯碼回頭撈 | 2 個值（`llm.max_timeline_ids`），每條 30 筆（`llm.max_timeline_events`） | 有才有 |
+| 6 | `call_chains` | 呼叫鏈：**只取失敗的 Trace**，標出最底層的失敗點；經訊息佇列的那一段標 `via=messaging` | 先用錯誤日誌裡的 trace id 直接取，不夠才搜尋 | 3 條（`traces.max_traces`），每條 30 段（`traces.max_spans`）；放不下時先留入口與源頭的失敗點 | 有才有 |
+| 6b | `trace_logs` | 同一個請求的日誌，**不限等級**（INFO 只在這裡撈：量小、一定跟出事的請求有關） | 用呼叫鏈的 trace id 回頭撈；日誌沒記 trace id 就沒有這一包，註記不提 | 每條 Trace 30 筆（`llm.max_timeline_events`） | 有才有 |
+| 7 | `metrics` | 指標走勢：事故前的基準（中位數）、事故期間的最小／最大／最後、倍數、抽樣的點 | `metrics.queries` 設定的查詢 | 20 條查詢；每條 5 條序列（`metrics.max_series`）、12 個點（`metrics.max_points`） | 有才有 |
+| 補充 | `notes` | 哪一包撈不到、為什麼 | 程式 | — | 一定有（沒有就寫「無」） |
+
+最壞情境的實測（20 個系統、10,010 筆日誌、1,000 條關係）：提示詞約 1.7 萬字元、估計約 5 千 token（第 13 節）。這是量出來的，不是程式設的上限。
 
 不挑「最慢的 Trace」充數：沒有對照組的單一樣本會把偶發的慢（GC、網路抖動）當成線索，延遲看第 2 包的統計。
 識別碼的樣板（數字換成 `*`）只拿來歸類，不送給模型，模型看到的永遠是原文。
+
+### 證據的 JSON 格式
+
+一張事故的證據長這樣（沒有 Trace 的情境，數字取自壓測的實際輸出）。拿不到的欄位不放，不寫 0 也不寫 null。
+
+```json
+{
+  "anomalies": [{"system": "mes-api", "rule": "mes-api 告警", "severity": "P2", "started": "2026-11-29T02:55:00Z",
+                 "status": "firing", "values": {"A": 1}}],
+  "edges": [{"upstream": "mes-db", "downstream": "mes-api", "source": "service_graph", "last_seen": "…", "times": 9,
+             "kind": "database", "hops": 1, "requests": 100, "failed": 4,
+             "rps": 0.55, "rps_baseline": 0.011, "error_rate_pct": 4.0, "error_rate_baseline_pct": 0.0,
+             "p95_ms": 3111.0, "p95_baseline_ms": 95.0, "p95_ratio": 32.75,
+             "avg_ms": 2000.0, "avg_baseline_ms": 12.55, "avg_ratio": 159.3, "latency_from": "server"}],
+  "error_logs": [{"time": "2026-11-29T02:56:00Z", "system": "mes-api",
+                  "message": "track-in failed: timeout waiting mes-db after 5000ms lot=LOT24A0031",
+                  "lot_id": "LOT24A0031", "similar_in_sample": 2}],
+  "error_patterns": [{"system": "mes-api", "example": "track-in failed: timeout waiting mes-db after 5000ms lot=LOT24A0031",
+                      "first_seen": "2026-11-29T02:56:00Z", "during": 2, "before": 0, "new": true,
+                      "numbers_in_sample": [{"in_example": "5000", "min": 5000, "max": 5100}]}],
+  "warnings": [{"system": "mes-api", "example": "connection pool usage 95% (190/200)", "first_seen": "2026-11-29T02:57:00Z",
+                "during": 1, "before": 0, "new": true}],
+  "count_windows": {"during_minutes": 15, "before_minutes": 30},
+  "last_errors": [{"time": "2026-11-29T00:00:00Z", "system": "mq-broker", "message": "disk usage 97% on /data, refusing publish",
+                   "minutes_before_window": 165},
+                  {"system": "web-portal", "none_in_hours": 24}],
+  "id_counts": {"lot_id": {"LOT24A0031": 1, "LOT24A0044": 1}},
+  "timelines": [{"key": "lot_id", "id": "LOT24A0044", "systems": ["mes-api"], "truncated": false,
+                 "events": [{"time": "…", "system": "mes-api", "level": "ERROR", "message": "…", "lot_id": "LOT24A0044"}]}],
+  "call_chains": [],
+  "metrics": [{"system": "mq-broker", "metric": "messages_ready", "labels": {"queue": "eap.events"},
+               "baseline": 0.0, "during": {"min": 0, "max": 1007, "last": 1007, "max_at": "02:59:00Z"},
+               "points": [{"t": "02:00:00", "v": 0.0}]}],
+  "notes": [],
+  "sources": {"logs": "ok", "call_chains": "off", "metrics": "ok"},
+  "baseline_minutes": 30, "window_minutes": 15,
+  "window": {"start": "2026-11-29T02:45:00Z", "end": "2026-11-29T03:00:00Z"}
+}
+```
+
+（`metrics` 那一筆的 `during` 是示意。基線是 0 時不算倍數，`last_vs_baseline`、`max_vs_baseline` 就不出現；事故前沒有資料時 `baseline` 是 null。）
+
+| 包 | 欄位 | 說明 |
+| --- | --- | --- |
+| `edges` | `upstream`／`downstream` | 上游的問題會影響下游。一般呼叫：被呼叫的是上游；經訊息佇列（`kind: messaging`）：送訊息的是上游 |
+| | `source` | `service_graph`、`trace`（呼叫鏈裡看到的）、`log`（錯誤日誌指名的，方向不一定對） |
+| | `hops` | 1＝直接連到告警的系統；2＝再隔一個 |
+| | `rps`、`error_rate_pct`、`p95_ms`、`avg_ms` | 事故期間；加 `_baseline` 是事故前；`_ratio`＝事故期間 ÷ 基線（基線是 0 或沒有就不算）。欄位的算法見第 5 節 |
+| `error_logs` | `similar_in_sample` | 樣本裡同一種錯誤有幾筆（1 筆時不放） |
+| `error_patterns`／`warnings` | `during`、`before`、`new` | 事故期間與事故前的筆數；`new`＝事故前一筆都沒有。數不出來的不放這三個鍵 |
+| | `pattern` | 數字換成 `*` 的樣板，只給程式歸類用，**不送給模型** |
+| `last_errors` | `minutes_before_window`／`none_in_hours` | 比時間窗的起點早幾分鐘；往回 24 小時也沒有就是 `none_in_hours` |
+| `call_chains` | `{trace_id, spans, systems, truncated}` | `spans[]` 是 `{service, span, called_by, offset_ms, duration_ms, status}`；失敗的加 `error`、`origin`（底下沒有別的失敗＝最接近源頭），另有 `attributes`、`via` |
+| `trace_logs` | `{trace_id, events, systems, truncated}` | 用呼叫鏈的 trace id 撈到的日誌，由舊到新 |
+| `metrics` | `baseline`、`during`、`last_vs_baseline`、`max_vs_baseline`、`points` | 事故開始前的中位數；事故期間的 `min`／`max`／`last`／`max_at`；倍數；整段平均抽樣的點（最後一個點一定留） |
+| `sources` | `logs`／`call_chains`／`metrics` | `ok` 有、`empty` 查了但沒有、`failed` 查詢失敗、`off` 沒接 |
+
+### 撈不到時
+
+| 情況 | 處理 |
+| --- | --- |
+| 來源沒設 | 那一包是空的，`sources` 寫 `off`，證據概況列「沒接…」並寫要設的鍵 |
+| 查了但沒有資料 | `sources` 寫 `empty`。日誌 0 筆時多問一次總數，分出是「這段時間沒資料」「系統名稱對不上」還是「等級對不上」 |
+| 來源不通（重試 3 次還是逾時、連不上、回 502 這類） | 那個來源**第一個失敗就停**，剩下的不再查；`sources` 寫 `failed`，`notes` 寫原因。一個來源最多等約 92 秒 |
+| 單一查詢寫錯（例如指標查詢語法錯） | 只跳過那一條，其他照查 |
+
+沒有 Trace 時，呼叫鏈與請求的日誌沒有，其他幾包照收；主要靠 service graph 的延遲邊（只有 Tempo 有數字）、錯誤與警告、時間窗之前的錯誤。
+只出現在關係邊上的系統，依據等級一律是「推測」；別的系統的錯誤日誌原樣寫出它的名字，才是「直接證據」（第 7 節）。
 
 ## 7. LLM 分析與把關
 
@@ -193,6 +267,15 @@ Grafana、只跑 1 個副本。多個 cluster 或廠區共用一個 Grafana 時�
 
 aiops-lite 的欄位對照只有一組，各系統要用同一套名稱。範例 Fluent Bit 設定在 `deploy/fluent-bit/`（parser 的正規表示式要照真實日誌改）。
 
+```json
+{"@timestamp": "2026-11-29T02:56:00.123Z", "service": {"name": "mes-api"}, "log": {"level": "ERROR"},
+ "message": "track-in failed: timeout waiting mes-db after 5000ms lot=LOT24A0031",
+ "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736", "lot_id": "LOT24A0031", "eqp_id": "EQP-CVD-07"}
+```
+
+巢狀或攤平（`"service.name": "mes-api"`）都可以。讀回來時，VictoriaLogs 的時間與訊息固定叫 `_time`、`_msg`（寫入時用 `_time_field`、`_msg_field` 指定）；
+Elasticsearch 用 `logs.fields.time`、`logs.fields.message` 對照。
+
 | 欄位 | 必要性 | 內容 |
 | --- | --- | --- |
 | `@timestamp` | **必要** | 事件時間（RFC3339）。VictoriaLogs 寫入時用 `_time_field=@timestamp` 指定 |
@@ -212,13 +295,29 @@ aiops-lite 的欄位對照只有一組，各系統要用同一套名稱。範例
 ### Trace 與 service graph（選用）
 
 - 對外的呼叫帶 `peer.service`、`db.system`：沒埋點的資料庫也會出現在呼叫鏈與 service graph 上。
+- 失敗要標出來：span 的 `error=true`，或 OTel 的 status code 是 ERROR；錯誤訊息取 `otel.status_description`（沒有就取 `error.message`、`exception.message`）。
+  呼叫鏈只保留這幾個屬性：`peer.service`、`db.system`、`server.address`、`http.response.status_code`、`messaging.system`、`messaging.destination.name`、`messaging.destination`。
 - 訊息佇列有傳遞 Trace（父子接法或連結接法），消費端的 span 種類標成 consumer。
 - Tempo 開 metrics-generator 的 service-graphs，把存指標的資料源 uid 填進 `traces.service_graph_datasource_uid`；
   延遲直方圖的桶最好比預設細（預設從 0.1 秒起跳，快的呼叫算不出準的 p95）。VictoriaTraces 啟動時加 `-servicegraph.enableTask=true`。
 
+  | 來源 | 讀什麼 | 有哪些數字 |
+  | --- | --- | --- |
+  | Tempo | VictoriaMetrics 裡的 `traces_service_graph_request_total`、`_request_failed_total`、`_request_server_seconds`／`_request_client_seconds` 直方圖 | 請求數、失敗數、p95、平均，事故期間與基線各一份 |
+  | VictoriaTraces | 同一個 Jaeger 資料源的 `/api/dependencies` | 只有誰呼叫誰 |
+
 ### 指標（選用）
 
-`config.yaml` 的 `metrics.queries` 加查詢（`$service` 會換成系統名稱），最多 20 條；只做算術，沒有門檻。
+`config.yaml` 的 `metrics.queries` 加查詢（`$service` 會換成系統名稱），最多 20 條；只做算術，沒有門檻。NaN 與無限大的點丟掉。
+
+```yaml
+metrics:
+  datasource_uid: <Grafana 上 VictoriaMetrics 資料源的 uid>
+  queries:
+    - name: messages_ready
+      expr: 'sum by (queue) (rabbitmq_queue_messages_ready{service="$service"})'
+      services: [mq-broker]      # 選填：只對這幾個系統查
+```
 
 ## 10. 設定
 
