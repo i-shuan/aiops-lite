@@ -339,7 +339,9 @@ def test_the_old_separate_list_of_next_steps_is_no_longer_read():
 
 
 def test_the_prompt_asks_for_concrete_reasons_and_a_concrete_suggestion_per_step():
-    for part in ("action", "針對這一步", "它怎麼造成下一步", "證據為什麼比較不支持它", "不會被自動執行", "對任何事故都成立的話"):
+    for part in ("action", "針對這一步", "它怎麼造成下一步", "證據為什麼比較不支持它", "不會被自動執行", "這類空泛建議",
+                 "三維證據交叉比對", "證據裡沒有資料的系統，不能當成正常", "不要寫網址與時間", "先處理 <根因系統>",
+                 "不可編造證據裡沒有的設定值、檔名、函式或類別名稱", "不要寫得像看過原始碼"):   # 2026-12-01 使用者改寫的三段
         assert part in rca.SYSTEM_PROMPT
     assert '"actions"' not in rca.SYSTEM_PROMPT
 
