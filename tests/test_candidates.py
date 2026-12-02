@@ -181,8 +181,8 @@ def test_a_round_stores_the_causes_and_writes_them_to_grafana(world):  # noqa: F
     [inc] = rows(w, dbmod.incidents)
     assert inc["candidates"].splitlines() == ["• mq-broker：它的錯誤日誌寫 consumer lag exceeded", "• [另一種可能] cim-eap：下游"]
     note = w.fake.annotations[inc["annotation_id"]]["text"]
-    assert note.index("根因分析｜") < note.index("<br>• mq-broker：") < note.index("<br>• [另一種可能] cim-eap：") < note.index("<br>證據｜已有")
-    assert note.count("證據｜") == 1   # 證據只佔一行
+    assert note.index("根因分析｜") < note.index("<br>• mq-broker：") < note.index("<br>• [另一種可能] cim-eap：") < note.index("<br>快速檢視｜")
+    assert "證據｜" not in note        # 日誌有對上、沒有查詢失敗：沒有要補充的，就沒有證據那一行（2026-12-02）
     assert "就算只有告警，也要" in calls[0]["messages"][0]["content"]
 
 

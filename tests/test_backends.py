@@ -264,7 +264,8 @@ def test_a_round_with_elasticsearch_and_tempo_writes_the_same_kind_of_annotation
     assert len(w.fake.msearch_requests) == 6 and w.fake.log_queries == [] and w.fake.msearch_replies == []   # 只打了 Elasticsearch
     assert all(json.loads(body.splitlines()[0])["index"] == "rec-factory" for body in w.fake.msearch_requests)
     note = w.fake.annotations[inc["annotation_id"]]["text"]
-    assert "根因分析｜[LLM 推論]" in note and "證據｜已有告警 3 筆" in note and "錯誤日誌 4 種" in note
     prompt = w.llm_calls[0]["messages"][1]["content"]
+    assert "根因分析｜[LLM 推論]" in note and "證據｜" not in note      # 註記不印計數與「沒有呼叫鏈」（2026-12-02）；概況照舊給 LLM
+    assert "已有的證據｜告警 3 筆" in prompt and "錯誤日誌 4 種" in prompt
     assert "EQP-CVD-07" in prompt and "T3 timeout waiting S6F12 reply" in prompt
-    assert "缺呼叫鏈（Tempo 裡沒有這些系統的失敗請求" in inc["evidence_note"] or "失敗請求的呼叫鏈" in inc["evidence_note"]
+    assert "缺呼叫鏈｜" in prompt.split("【1.")[0] and "Tempo 裡沒有這些系統的失敗請求" in prompt or "失敗請求的呼叫鏈" in prompt.split("【1.")[0]
