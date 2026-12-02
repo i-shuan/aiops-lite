@@ -314,7 +314,7 @@ def test_each_step_carries_its_own_suggestion_written_right_after_it():
         "• MariaDb：日誌寫 Cannot connect to MariaDb → 建議：確認 db-host:3306 的 MariaDb 有沒有在聽連線",
         "• [另一種可能] instana-agent：也可能是帳密設定錯了 → 建議：檢查 instana-agent 的 感測器帳密"]
     _s, long = rca.read_answer(with_actions("x" * 500), ev)
-    assert len(long[0]["action"]) == rca.ACTION_CHARS                  # 截到上限
+    assert long[0]["action"] == "x" * 500                              # 不截斷（2026-12-02 使用者決定：模型寫的文字都不切）
     for missing in ((), (None, None), (7, ["重啟"]), ("", "   ")):     # 選填：沒寫、不是文字、空白，都當成沒有建議
         _s, steps = rca.read_answer(with_actions(*missing), ev)
         assert [s["action"] for s in steps] == ["", ""]
@@ -339,7 +339,9 @@ def test_the_old_separate_list_of_next_steps_is_no_longer_read():
 
 
 def test_the_prompt_asks_for_concrete_reasons_and_a_concrete_suggestion_per_step():
-    for part in ("action", "針對這一步", "它怎麼造成下一步", "證據為什麼比較不支持它", "不會被自動執行", "對任何事故都成立的話"):
+    for part in ("action", "針對這一步", "它怎麼造成下一步", "證據為什麼比較不支持它", "不會被自動執行", "這類空泛建議",
+                 "三維證據交叉比對", "證據裡沒有資料的系統，不能當成正常", "不要寫網址與時間", "先處理 <根因系統>",
+                 "不可編造證據裡沒有的設定值、檔名、函式或類別名稱", "不要寫得像看過原始碼"):   # 2026-12-01 使用者改寫的三段
         assert part in rca.SYSTEM_PROMPT
     assert '"actions"' not in rca.SYSTEM_PROMPT
 

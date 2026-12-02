@@ -133,20 +133,19 @@ def failure_line(kind: str, failures: int, retry_seconds: int) -> str:
             f"以下是程式收集到的證據，沒有經過推論：")
 
 
-def step_text(step: dict[str, Any], max_chars: int | None = None) -> str:
+def step_text(step: dict[str, Any]) -> str:
     """因果鏈的一步（或一個別的解釋）：「系統：發生了什麼」。依據等級不印在註記上（使用者決定，2026-11-29）：
-    還是照判、照排別的解釋、存在事故上、送進事故 API。max_chars 是 None = 不截（存在事故上的 reason 已經截好了）。"""
-    reason = step["reason"] if max_chars is None else step["reason"][:max_chars]
-    return f"{step['source']}：{reason}"
+    還是照判、照排別的解釋、存在事故上、送進事故 API。模型寫的文字不截斷（使用者決定，2026-12-02）。"""
+    return f"{step['source']}：{step['reason']}"
 
 
-def chain_text(steps: list[dict[str, Any]], max_chars: int | None = 300) -> str:
+def chain_text(steps: list[dict[str, Any]]) -> str:
     """因果鏈與別的解釋寫成註記上的幾行，一條一行：「• 系統：發生了什麼 → 建議：…」。
     鏈照模型給的因果順序（由原因到現象），接著是別的解釋（前面加「[另一種可能] 」，照程式判定的依據等級排）。
     這一步沒有建議就沒有「→ 建議：」。"""
     out = []
     for step in steps:
-        body = ("" if step.get("role") != "alternative" else ALTERNATIVE) + step_text(step, max_chars)
+        body = ("" if step.get("role") != "alternative" else ALTERNATIVE) + step_text(step)
         out.append(f"• {body}" + (f" → 建議：{step['action']}" if step.get("action") else ""))
     return "\n".join(out)
 
@@ -157,7 +156,7 @@ def notes(incident: Incident) -> tuple[str, str]:
     LLM 失敗時（failure_kind 不是空的）證據的幾行在前：第一行是事故現在的成員有哪些告警響了。"""
     facts = [alerts_fact(incident), *incident.facts] if incident.failure_kind else []
     note = "\n".join(line for line in (*facts, incident.evidence_brief) if line)
-    return chain_text(incident.chain, None), note
+    return chain_text(incident.chain), note
 
 
 # ── 證據概況：手上有什麼、缺什麼與原因（註記最後一行是精簡版，完整版交給 LLM）──
