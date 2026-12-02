@@ -290,10 +290,14 @@ def overview_text(groups: dict[str, list[Any]]) -> str:
     return "\n".join(lines)
 
 
+QUIET_MISSING = ("呼叫鏈", "指標走勢")   # 缺這兩樣不印在註記上
+
+
 def overview_brief(groups: dict[str, list[Any]]) -> str:
     """註記上的補充說明，最多一行，沒有要說的就沒有這一行。只留值班的人要知道的：日誌或指標查了卻對不上、查詢失敗
     （那代表這次的分析少了依據，要動手處理）。不印的（使用者決定，2026-12-02，現場回饋：像系統在自白）：
-    手上有幾筆的計數（沒有明細，又會跟第 1 行的告警數對不起來）、沒有呼叫鏈、沒接哪些來源。完整版（overview_text）照舊交給 LLM。"""
-    parts = [f"缺{name}（{why}）" for name, why in groups["missing"] if name != "呼叫鏈"]
+    手上有幾筆的計數（沒有明細，又會跟第 1 行的告警數對不起來）、沒有呼叫鏈、指標查了沒有資料（設定的查詢套用到每個系統，
+    有的系統本來就沒有那個指標，每次都印是雜訊）、沒接哪些來源。完整版（overview_text）照舊交給 LLM。"""
+    parts = [f"缺{name}（{why}）" for name, why in groups["missing"] if name not in QUIET_MISSING]
     parts += [f"{name}查詢失敗（{why}）" for name, why in groups["failed"]]
     return "證據｜" + "；".join(parts) if parts else ""

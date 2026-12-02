@@ -267,10 +267,14 @@ def test_a_system_seen_only_in_the_call_chain_may_be_named_but_an_invented_one_m
     assert not analyze(inc, ev, transport=llm_returning(invented)[0], **LLM)[1]
 
 
-def test_system_prompt_explains_how_to_read_timelines_and_call_chains():
-    assert "不代表因果" in rca.SYSTEM_PROMPT and "呼叫鏈" in rca.SYSTEM_PROMPT and "時鐘" in rca.SYSTEM_PROMPT
-    for key in ("summary", "systems", "ids"):
+def test_system_prompt_asks_for_the_json_fields_the_code_reads():
+    """2026-12-02 系統提示詞整份換成短的：時間線與呼叫鏈怎麼讀，改由證據每一段的標題說明（見上面
+    test_prompt_gains_the_two_packs_only_when_there_is_something_to_show：「只代表先後，不代表因果」）。
+    系統提示詞只剩輸出格式要求，這裡檢查它還要求程式會讀的每一個欄位。"""
+    from src.config import PROMPT_FIELDS
+    for key in PROMPT_FIELDS:
         assert key in rca.SYSTEM_PROMPT
+    assert "只輸出一個 JSON 物件" in rca.SYSTEM_PROMPT
 
 
 # ── 設定 ──
