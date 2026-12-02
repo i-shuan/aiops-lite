@@ -81,7 +81,7 @@ def test_incident_api_gets_opened_updated_and_closed_once_each(world):  # noqa: 
     first, last = sent[0], sent[-1]
     assert first["incident"]["status"] == "open" and first["incident"]["severity"] == "P1" and first["incident"]["ended_at"] is None
     assert [a["title"] for a in first["incident"]["alerts"]] == ["MQ queue depth"]
-    assert first["root_cause"]["summary"].startswith("[LLM 推論]") and first["evidence"].startswith("證據｜")
+    assert first["root_cause"]["summary"].startswith("[LLM 推論]") and first["evidence"] == ""   # 沒有要補充的證據狀況（2026-12-02 起不放計數）
     assert first["grafana"]["tag"] == f"aiops-incident:{first['incident']['uid']}" and isinstance(first["grafana"]["annotation_id"], int)
     assert last["incident"]["status"] == "closed" and last["incident"]["ended_at"] and len(last["incident"]["alerts"]) == 2
     assert {r["status"] for r in deliveries(w, "incident_api")} == {"sent"}
@@ -186,7 +186,7 @@ def test_remediation_is_a_placeholder_until_it_is_switched_on_and_shows_on_the_a
     [inc] = rows(w, dbmod.incidents)
     assert inc["actions_note"] == "自動修復｜restart-consumer（mq-broker：佔位，沒有送出）"
     note = w.fake.annotations[inc["annotation_id"]]["text"]
-    assert "<br>自動修復｜restart-consumer（mq-broker：佔位，沒有送出）<br>" in note and note.index("證據｜") < note.index("自動修復｜")
+    assert "<br>自動修復｜restart-consumer（mq-broker：佔位，沒有送出）<br>" in note and note.index("根因分析｜") < note.index("自動修復｜") and "證據｜" not in note
     # 有 url 但沒有 enabled：一樣只記錄
     transport, seen = downstream()
     w.run(124, settings=replace(w.settings, outputs=replace(FIX, remediation_enabled=False)), outputs=transport)

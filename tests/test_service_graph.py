@@ -159,7 +159,8 @@ def test_a_call_path_without_failures_does_not_merge_and_a_shared_hub_only_pulls
     w.run(64)
     assert incidents_of(w) == [["amhs-mcs", "mq-broker"], ["cim-eap"]]
     [alone] = [i for i in rows(w, dbmod.incidents) if json.loads(i["services"]) == ["cim-eap"]]
-    assert "關係邊" in alone["evidence_note"]            # 有呼叫路徑還是會告訴 LLM，只是不拿來合併
+    asked = [c["messages"][1]["content"] for c in w.llm_calls if '"system": "amhs-mcs"' not in c["messages"][1]["content"].split("【2.")[0]]
+    assert asked and all("關係邊" in p.split("【1.")[0] for p in asked) and alone["annotation_id"]   # 有呼叫路徑還是會告訴 LLM，只是不拿來合併
 
 
 def test_without_a_service_graph_failing_traces_between_alerting_systems_merge_them(world):  # noqa: F811
@@ -240,7 +241,7 @@ def test_relations_reach_the_llm_with_where_they_came_from(world):  # noqa: F811
     assert "source 是" not in section and "service_graph、trace＝downstream 實際呼叫過 upstream" in section
     assert any(r["downstream"] == "amhs-mcs" for r in relations)       # 相鄰但沒告警的系統也在（它呼叫 cim-eap）
     [inc] = rows(w, dbmod.incidents)
-    assert "這些系統之間的關係邊 1 條" in inc["evidence_note"]
+    assert "這些系統之間的關係邊 1 條" in w.llm_calls[-1]["messages"][1]["content"].split("【1.")[0] and inc["annotation_id"]
 
 
 def test_a_later_incident_gets_what_an_earlier_one_taught_even_without_any_trace(world):  # noqa: F811

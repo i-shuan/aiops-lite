@@ -79,12 +79,13 @@ def test_cascade_becomes_one_incident_one_llm_call_one_annotation_then_closes(wo
     assert inc["alert_count"] == 3 and inc["analyzed"] and rows(w, dbmod.inbox) == []
     assert len(w.fake.annotations) == 1 and len(w.llm_calls) == 1  # 三個告警只問一次 LLM、只寫一筆註記
     note = w.fake.annotations[inc["annotation_id"]]
-    l1, l2, proof, quick, l3 = note["text"].split("<br>")   # 這個模型回答沒有列可能原因；證據只佔一行，接著是快速檢視、最後一行
+    l1, l2, quick, l3 = note["text"].split("<br>")   # 這個模型回答沒有列可能原因；沒有要補充的證據狀況，接著是快速檢視、最後一行
     assert l1 == "【P1・進行中】受影響系統：amhs-mcs、cim-eap、mq-broker｜收斂告警 3 筆"
     assert l2.startswith("根因分析｜[LLM 推論] ") and "EQP-CVD-07" in l2 and "10:41 ～ 進行中（台灣時間）" in l3
-    assert proof.startswith("證據｜已有告警 3 筆、這些系統之間的關係邊 2 條、錯誤日誌 ") and proof.endswith("；沒接呼叫鏈、指標走勢")
+    overview = w.llm_calls[0]["messages"][1]["content"].split("【1.")[0]   # 計數與沒接的來源不印在註記上（2026-12-02），照舊交給 LLM
+    assert "已有的證據｜告警 3 筆、這些系統之間的關係邊 2 條、錯誤日誌 " in overview and "沒接呼叫鏈｜" in overview and "沒接指標走勢｜" in overview
     assert quick.startswith('快速檢視｜<a href="') and quick.endswith(">Logs</a>")          # 只接了日誌：只有 Logs 一個連結
-    assert inc["evidence_note"] and "【0. 證據概況" in w.llm_calls[0]["messages"][1]["content"]
+    assert inc["evidence_note"] == "" and "【0. 證據概況" in w.llm_calls[0]["messages"][1]["content"]
     assert note["time"] == int(T0.timestamp() * 1000) and "open" in note["tags"]
     prompt = w.llm_calls[0]["messages"][1]["content"]
     assert "MQ queue depth" in prompt and '"upstream": "mq-broker"' in prompt and "EQP-CVD-07" in prompt
@@ -321,7 +322,7 @@ def test_next_steps_from_the_llm_reach_the_annotation_and_never_trigger_anything
     [inc] = rows(w, dbmod.incidents)
     lines = w.fake.annotations[inc["annotation_id"]]["text"].split("<br>")
     assert lines[2] == "• mq-broker：它的錯誤日誌寫 consumer lag exceeded → 建議：確認 mq-broker 的 lot.dispatch 佇列有沒有消費者，沒有就重啟消費者"
-    assert lines[3].startswith("證據｜") and not any(l.startswith("下一步建議") for l in lines)
+    assert lines[3].startswith("快速檢視｜") and not any(l.startswith("下一步建議") for l in lines)
     assert [r for r in rows(w, dbmod.deliveries) if r["channel"] == "remediation"] == []   # 建議不會變成修復請求
     [sent] = [json.loads(r["payload"]) for r in rows(w, dbmod.deliveries) if r["channel"] == "incident_api"]
     # v4：每一步是物件，建議綁在那一步上；等級是代碼（direct／indirect／inference），不是機率

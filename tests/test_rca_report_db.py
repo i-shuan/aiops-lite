@@ -130,8 +130,8 @@ def test_annotation_is_three_lines_with_taiwan_time_and_rule_links():
     l1, l2, l3 = body["text"].split("<br>")
     assert l1 == "【P1・進行中】受影響系統：cim-eap、mq-broker｜收斂告警 2 筆"
     assert l2 == "根因分析｜[LLM 推論] 源頭可能是 mq-broker"
-    assert l3.startswith("2026-11-21 10:41 ～ 進行中（台灣時間）｜調整優先權：")
-    assert '<a href="https://grafana.corp/alerting/cg4xgh0mv7oqod/edit" target="_blank">MQ queue depth（P1）</a>' in l3
+    assert l3.startswith("2026-11-21 10:41 ～ 進行中（台灣時間）｜觸發告警：")
+    assert '<a href="https://grafana.corp/alerting/cg4xgh0mv7oqod/edit" target="_blank">MQ queue depth（P1；觸發值 A=350、C=1）</a>' in l3   # 2026-12-02：規則是踩到什麼數字響的
     assert l3.index("MQ queue depth") < l3.index("CIM T3 timeout")  # 嚴重的排前面
     assert body["tags"] == ["aiops", f"aiops-incident:{inc.uid}", "P1", "open", "cim-eap", "mq-broker"]
     assert body["time"] == int(T0.timestamp() * 1000) and body["timeEnd"] == int(NOW.timestamp() * 1000)
@@ -162,7 +162,7 @@ def test_two_instances_of_one_rule_share_a_link_and_missing_rule_uid_gives_no_li
     inc.signals["other-instance"] = twin
     inc.signals["866d3aec816817da"]["rule_uid"] = ""
     text = report.render(inc, "http://g", "Asia/Taipei")["text"]
-    assert text.count("<a href=") == 1 and "MQ queue depth（P0）</a>" in text and "CIM T3 timeout（P2）" in text
+    assert text.count("<a href=") == 1 and "MQ queue depth（P0；觸發值 A=350、C=1）</a>" in text and "CIM T3 timeout（P2" in text
 
 
 # ── 資料庫 ──
@@ -218,3 +218,10 @@ def test_a_model_rejecting_the_request_falls_back_and_the_reason_names_the_probl
     rejecting = httpx.MockTransport(lambda r: httpx.Response(400, json={"error": {"message": "Unsupported value: 'temperature'"}}))
     line, analyzed, reason = analyze(incident(), evidence(fake), transport=rejecting, options=rca.LlmOptions(temperature=0), **LLM)
     assert not analyzed and "400" in reason and line.startswith("[未經分析]")
+
+
+def test_trigger_values_show_only_numbers_and_stay_short():
+    """註記最後一行的「觸發值」：Webhook 原樣給的數字，程式不解讀哪個是門檻。不是數字的不印，最多三個。"""
+    assert report.trigger_values({"B": 0.123456, "A": 350, "C": 1}) == "A=350、B=0.1235、C=1"
+    assert report.trigger_values({"A": None, "B": "x", "C": True}) == "" and report.trigger_values(None) == ""
+    assert report.trigger_values({k: 1 for k in "ABCDE"}) == "A=1、B=1、C=1"

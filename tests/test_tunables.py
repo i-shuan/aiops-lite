@@ -305,7 +305,7 @@ def test_number_of_rule_links_in_the_annotation_is_configurable():
     inc = incident("firing_mq", "firing_cim")
     inc.summary = "x"
     one = report.render(inc, "http://g", "Asia/Taipei", max_links=1)["text"]
-    assert one.count("<a href=") == 1 and "MQ queue depth（P1）" in one and "等 2 條" in one
+    assert one.count("<a href=") == 1 and "MQ queue depth（P1；觸發值 A=350、C=1）" in one and "等 2 條" in one
     assert report.render(inc, "http://g", "Asia/Taipei")["text"].count("<a href=") == 2
     none = report.render(inc, "http://g", "Asia/Taipei", max_links=0)["text"]
     assert "<a href=" not in none and "等 2 條" in none

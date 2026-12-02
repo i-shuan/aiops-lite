@@ -34,6 +34,19 @@ def test_firing_webhook_becomes_an_alert():
     assert alert.values == {"A": 350, "C": 1}
 
 
+
+def test_alerts_whose_name_marks_them_as_tests_are_skipped_and_reported_back():
+    """使用者決定（2026-12-02）：現場的測試規則（名稱帶 [Test]／[測試]）混進了正式事故。照名稱略過，不分大小寫；
+    略過的列在回給 Grafana 的 problems 裡，不是無聲丟掉。名稱只是提到 test、沒有方括號的照收。"""
+    for title in ("[Test] keycloak 0.7.0 驗證", "[TEST] x", "x [測試] y"):
+        body = webhook("firing_mq")
+        body["alerts"][0]["labels"]["alertname"] = title
+        alerts, problems = parse_webhook(body)
+        assert alerts == [] and len(problems) == 1 and title in problems[0] and "測試規則" in problems[0]
+    body = webhook("firing_mq")
+    body["alerts"][0]["labels"]["alertname"] = "Test equipment EQP-01 offline"
+    assert len(parse_webhook(body)[0]) == 1
+
 def test_resolved_webhook_keeps_the_fingerprint_and_has_an_end_time():
     [alert], _ = parse_webhook(webhook("resolved_mq"))
     assert alert.status == "resolved" and alert.fingerprint == "369c5f4adcb630d1"

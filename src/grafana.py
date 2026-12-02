@@ -64,8 +64,14 @@ def _when(raw: Any) -> datetime | None:
     return parse_rfc3339(text).astimezone(timezone.utc)
 
 
+# 名稱帶這些字樣的告警當成測試規則，不收（使用者決定，2026-12-02：現場的測試規則混進了正式事故）。比對不分大小寫。
+# 這是唯一一處照名稱決定收不收的地方：略過的會列在回給 Grafana 的 problems 裡，不是無聲丟掉。未驗證泛化
+TEST_MARKS = ("[test]", "[測試]")
+
+
 def parse_webhook(payload: Any, names: LabelNames = LabelNames()) -> tuple[list[Alert], list[str]]:
     """回傳 (納管的告警, 問題清單)。只收貼了 aiops_detect=true 的告警；少了 service 標籤的略過並列出來。
+    名稱帶 [Test]／[測試] 的是測試規則：略過並列出來。
     標籤名稱由 names 決定（預設 aiops_detect／aiops_severity／service）。
     格式不對（不是物件、沒有 alerts、告警缺 fingerprint／status／startsAt）丟 WebhookError，整包不收。"""
     if not isinstance(payload, dict) or not isinstance(payload.get("alerts"), list):
@@ -80,6 +86,9 @@ def parse_webhook(payload: Any, names: LabelNames = LabelNames()) -> tuple[list[
         if status not in ("firing", "resolved") or not fingerprint or starts is None:
             raise WebhookError(f"告警「{title}」缺 status／fingerprint／startsAt")
         if str(labels.get(names.detect, "")).strip().lower() not in TRUE_VALUES:
+            continue
+        if any(mark in title.lower() for mark in TEST_MARKS):
+            problems.append(f"告警「{title}」的名稱帶 [Test]／[測試]，當成測試規則：略過")
             continue
         service = str(labels.get(names.service, "")).strip()
         if not service:

@@ -7,7 +7,7 @@
                        依據等級照判、照排，但不印在註記上。沒有經過模型時沒有這幾行
   （證據那一行之後）快速檢視｜… Logs／Metrics／Traces 的 Grafana Explore 連結，程式照設定與事故的時間窗組的（不經 LLM）
   證據（程式，一行）   證據｜已有…；缺…（原因）；沒接…。只是補充，還沒收集過證據的事故沒有這一行
-  最後一行（程式）     起訖時間（台灣時間）+ 調整優先權的規則連結
+  最後一行（程式）     起訖時間（台灣時間）+ 觸發告警的規則連結
 
 Grafana 的註記文字會當 HTML 顯示（消毒過），所以換行用 <br>、連結用 <a>；系統名稱、規則名稱、LLM 的文字一律先跳脫，
 日誌或模型輸出裡的 <script>、<img> 之類不會變成標籤。
@@ -42,6 +42,17 @@ def explore_line(links: list[tuple[str, str]]) -> str:
     return "快速檢視｜" + "｜".join(f'<a href="{html.escape(url, quote=True)}">{html.escape(name)}</a>' for name, url in links) if links else ""
 
 
+MAX_TRIGGER_VALUES = 3   # 一條規則最多印幾個觸發值（版面的上限）
+
+
+def trigger_values(values: Any) -> str:
+    """規則觸發當下各節點的數值，寫成「A=350、C=1」。Grafana 的 Webhook 原樣給的（鍵是規則裡各查詢與運算式的代號），
+    程式不解讀哪一個是門檻：只是讓人看得到規則是踩到什麼數字才響的。不是數字的不印。"""
+    shown = [f"{key}={value:.4g}" for key, value in sorted((values or {}).items())
+             if isinstance(value, (int, float)) and not isinstance(value, bool)]
+    return "、".join(shown[:MAX_TRIGGER_VALUES])
+
+
 def render(incident: Incident, grafana_url: str, tz: str, max_links: int = 5, explore: list[tuple[str, str]] = ()) -> dict[str, Any]:
     """回傳 POST／PATCH /api/annotations 的內容（time、timeEnd、tags、text）。explore 是「快速檢視」那一行的 (名稱, 網址)。"""
     line1 = (f"【{incident.severity}・{STATUS_TEXT[incident.status]}】"
@@ -50,16 +61,19 @@ def render(incident: Incident, grafana_url: str, tz: str, max_links: int = 5, ex
     end = incident.ended_at if incident.status == "closed" and incident.ended_at else None
     span = f"{local_time(incident.started_at, tz)} ～ {local_time(end, tz) if end else '進行中'}（台灣時間）"
     rules: dict[tuple[str, str], str] = {}  # (rule_uid, 規則名稱) -> 這條規則在這個事故裡最高的嚴重度
-    for m in incident.signals.values():
+    seen: dict[tuple[str, str], str] = {}   # 同一條規則最早響的那一筆的觸發值
+    for m in sorted(incident.signals.values(), key=lambda m: m["starts_at"]):
         key = (m["rule_uid"], m["title"])
         rules[key] = min(rules.get(key, m["severity"]), m["severity"], key=SEVERITY_RANK.__getitem__)
+        seen.setdefault(key, trigger_values(m.get("values")))
     ranked = sorted(rules.items(), key=lambda kv: (SEVERITY_RANK[kv[1]], kv[0][1]))
-    links = "、".join(rule_link(grafana_url, uid, f"{title}（{sev}）") for (uid, title), sev in ranked[:max_links])
+    label = lambda key, sev: f"{key[1]}（{sev}" + (f"；觸發值 {seen[key]}" if seen[key] else "") + "）"
+    links = "、".join(rule_link(grafana_url, key[0], label(key, sev)) for key, sev in ranked[:max_links])
     more = f" 等 {len(ranked)} 條" if len(ranked) > max_links else ""
     lines = lambda text: [html.escape(" ".join(line.split())) for line in text.splitlines() if line.strip()]
     causes = lines(incident.candidates)   # 因果鏈與別的解釋，每一條後面接它的建議
     proof = lines(incident.evidence_note) + lines(incident.actions_note)
-    last = f"{span}｜調整優先權：{links}{more}"
+    last = f"{span}｜觸發告警：{links}{more}"
     return {
         "time": int(incident.started_at.timestamp() * 1000),
         "timeEnd": int((end or incident.last_seen_at).timestamp() * 1000),
@@ -277,11 +291,9 @@ def overview_text(groups: dict[str, list[Any]]) -> str:
 
 
 def overview_brief(groups: dict[str, list[Any]]) -> str:
-    """註記上的補充說明，只有一行：主角是根因分析，證據的狀況放在最後帶過。
-    缺的與查詢失敗的留原因（那是要動手處理的），沒接的只列名稱。完整版（overview_text）只交給 LLM。"""
-    parts = [f"已有{'、'.join(groups['have'])}"]
-    parts += [f"缺{name}（{why}）" for name, why in groups["missing"]]
+    """註記上的補充說明，最多一行，沒有要說的就沒有這一行。只留值班的人要知道的：日誌或指標查了卻對不上、查詢失敗
+    （那代表這次的分析少了依據，要動手處理）。不印的（使用者決定，2026-12-02，現場回饋：像系統在自白）：
+    手上有幾筆的計數（沒有明細，又會跟第 1 行的告警數對不起來）、沒有呼叫鏈、沒接哪些來源。完整版（overview_text）照舊交給 LLM。"""
+    parts = [f"缺{name}（{why}）" for name, why in groups["missing"] if name != "呼叫鏈"]
     parts += [f"{name}查詢失敗（{why}）" for name, why in groups["failed"]]
-    if groups["off"]:
-        parts.append(f"沒接{'、'.join(name for name, _key in groups['off'])}")
-    return "證據｜" + "；".join(parts)
+    return "證據｜" + "；".join(parts) if parts else ""

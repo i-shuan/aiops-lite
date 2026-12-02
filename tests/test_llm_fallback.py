@@ -40,7 +40,7 @@ def test_when_the_llm_is_down_the_evidence_is_listed_under_an_honest_label(world
     assert facts[0] == "・告警：mq-broker：MQ queue depth；cim-eap：CIM T3 timeout；amhs-mcs：AMHS transfer duration"
     assert len(facts) == report.MAX_FACT_LINES and all("新出現：" in f and "事故前 0 筆）" in f for f in facts[1:])
     assert "・cim-eap 新出現：T3 timeout waiting S6F12 reply（事故期間 3 筆，事故前 0 筆）" in facts   # 原文與筆數
-    assert lines[len(facts) + 2].startswith("證據｜已有告警 3 筆")     # 原本那一行還在，排在後面
+    assert lines[len(facts) + 2].startswith("快速檢視｜") and not any(l.startswith("證據｜") for l in lines)   # 計數那一行不印了（2026-12-02）
     assert not inc["analyzed"] and not inc["candidates"] and inc["llm_failures"] == 1
 
 
@@ -91,7 +91,7 @@ def test_waiting_rounds_do_not_rewrite_the_annotation_and_recovery_replaces_ever
     w.run(64 + 61)                                                   # LLM 回來了
     lines, inc = note_lines(w)
     assert lines[1].startswith("根因分析｜[LLM 推論]") and not any(l.startswith("・") for l in lines)
-    assert inc["analyzed"] and inc["llm_failures"] == 0 and inc["evidence_note"].startswith("證據｜已有")
+    assert inc["analyzed"] and inc["llm_failures"] == 0 and inc["evidence_note"] == ""
 
 
 def test_without_logs_the_alerts_line_is_still_there_and_long_messages_are_cut(world):  # noqa: F811
