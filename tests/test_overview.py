@@ -129,6 +129,8 @@ def test_queried_but_empty_traces_and_metrics_say_why(fake):
     text = line(ev)
     assert "缺呼叫鏈｜還看不出失敗的請求實際停在哪個系統（包含沒有告警的相依服務）。VictoriaTraces 裡沒有這些系統的失敗請求" in text
     assert "缺指標走勢｜還看不出數值是怎麼變壞的（流量、佇列、資源）。設定的查詢在這段時間都沒有資料" in text
+    brief = report.overview_brief(overview(ev))                  # 完整版給 LLM；註記上的一行不印缺呼叫鏈、缺指標走勢（2026-12-02）
+    assert "呼叫鏈" not in brief and "指標走勢" not in brief
 
 
 # ── 關係邊 ──

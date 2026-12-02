@@ -341,7 +341,7 @@ def test_the_old_separate_list_of_next_steps_is_no_longer_read():
 def test_the_prompt_asks_for_concrete_reasons_and_a_concrete_suggestion_per_step():
     for part in ("action", "一句話", "唯讀查詢", "轉交角色", "暫時不用動", "不編造未出現的系統、識別碼或指令",
                  "完整保留英文錯誤原文",
-                 "只能寫證據裡原樣出現的名稱", "不要提 aiops-lite 缺哪些資料來源"):   # 2026-12-02 使用者把整份提示詞換成這個短版；後兩句是評估失敗後補的
+                 "只能寫證據裡原樣出現的名稱", "不要提 aiops-lite 缺哪些資料來源", "不要寫幾點幾分的時間"):   # 2026-12-02 使用者把整份提示詞換成這個短版；後兩句是評估失敗後補的
         assert part in rca.SYSTEM_PROMPT
     assert '"actions"' not in rca.SYSTEM_PROMPT
 
