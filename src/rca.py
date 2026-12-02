@@ -100,7 +100,6 @@ SYSTEM_PROMPT = """你是負責工廠系統與 IT 服務的 SRE。依照使用�
   {"summary": "繁體中文，150～200 字內", "chain": [{"system": "系統名稱", "kind": "evidence", "what": "一到兩句", "action": "針對這一步的確認或處置，一句話"}], "alternatives": [{"system": "系統名稱", "kind": "inference", "what": "一到兩句", "action": "一句話"}], "systems": ["你點名的系統"], "ids": ["你點名的機台／批號／載具"]}"""
 
 MAX_CHAIN = 4          # 因果鏈最多幾步（版面的上限）
-ACTION_CHARS = 120     # 每一步的建議最多幾個字（版面的上限）
 MAX_ALTERNATIVES = 2   # 另外最多列幾個別的解釋（版面的上限）
 MIN_NAME_CHARS = 3   # 名稱至少這麼長，才用「原樣出現在證據文字裡」當憑據：一兩個字的名稱在任何文字裡都找得到。沒有依據的數字，未驗證泛化
 @dataclass(frozen=True)
@@ -256,7 +255,7 @@ def _graded_steps(planned: list[tuple[str, Any]], proof: Grounding, evidence: di
                   id_pattern: str = DEFAULT_ID_PATTERN) -> list[dict[str, Any]]:
     """每一步檢查憑據、判依據等級：[{source, role, grade, reason, action}]。找不到憑據的：鏈的第一步加進 unknown（整份不採用），
     其餘只拿掉那一個。鏈照模型給的因果順序，不重排；別的解釋照等級排（穩定排序）。
-    action 是針對這一步的建議（選填，截到 ACTION_CHARS 個字）：夾了證據裡找不到的識別碼就只清掉這一步的 action，這一步照留。"""
+    action 是針對這一步的建議（選填；不截斷：攔腰切斷的句子會被當成故障，使用者決定，2026-12-02）：夾了證據裡找不到的識別碼就只清掉這一步的 action，這一步照留。"""
     candidates: list[dict[str, Any]] = []
     for rank, (role, item) in enumerate(planned):
         name = str(item.get("system") or "" if isinstance(item, dict) else "").strip()
@@ -272,7 +271,7 @@ def _graded_steps(planned: list[tuple[str, Any]], proof: Grounding, evidence: di
         if id_pattern and any(token not in proof.corpus for token in re.findall(id_pattern, action)):
             action = ""
         candidates.append({"source": name, "role": role, "grade": "inference" if inferred else evidence_grade(name, evidence),
-                           "reason": " ".join(str(item.get("what") or "").split()), "action": action[:ACTION_CHARS]})
+                           "reason": " ".join(str(item.get("what") or "").split()), "action": action})
     return [c for c in candidates if c["role"] == "chain"] + sorted((c for c in candidates if c["role"] == "alternative"),
                                                                    key=lambda c: GRADES.index(c["grade"]))
 

@@ -314,7 +314,7 @@ def test_each_step_carries_its_own_suggestion_written_right_after_it():
         "• MariaDb：日誌寫 Cannot connect to MariaDb → 建議：確認 db-host:3306 的 MariaDb 有沒有在聽連線",
         "• [另一種可能] instana-agent：也可能是帳密設定錯了 → 建議：檢查 instana-agent 的 感測器帳密"]
     _s, long = rca.read_answer(with_actions("x" * 500), ev)
-    assert len(long[0]["action"]) == rca.ACTION_CHARS                  # 截到上限
+    assert long[0]["action"] == "x" * 500                              # 不截斷（2026-12-02 使用者決定：模型寫的文字都不切）
     for missing in ((), (None, None), (7, ["重啟"]), ("", "   ")):     # 選填：沒寫、不是文字、空白，都當成沒有建議
         _s, steps = rca.read_answer(with_actions(*missing), ev)
         assert [s["action"] for s in steps] == ["", ""]
