@@ -183,7 +183,7 @@ def test_a_round_stores_the_causes_and_writes_them_to_grafana(world):  # noqa: F
     note = w.fake.annotations[inc["annotation_id"]]["text"]
     assert note.index("根因分析｜") < note.index("<br>• mq-broker：") < note.index("<br>• [另一種可能] cim-eap：") < note.index("<br>快速檢視｜")
     assert "證據｜" not in note        # 日誌有對上、沒有查詢失敗：沒有要補充的，就沒有證據那一行（2026-12-02）
-    assert "就算只有告警，也要" in calls[0]["messages"][0]["content"]
+    assert calls[0]["messages"][0]["content"] == rca.SYSTEM_PROMPT      # 一輪裡真的把內建的系統提示詞送給了 LLM
 
 
 def test_a_failed_analysis_has_no_causes_and_clears_the_old_ones(world):  # noqa: F811
@@ -282,12 +282,12 @@ def test_a_cause_the_model_marks_as_inferred_is_a_guess_whatever_evidence_the_sy
         "• [另一種可能] db-host：主機可能關機了"]
 
 
-def test_answers_without_the_kind_field_keep_working_and_the_prompt_asks_for_why():
+def test_answers_without_the_kind_field_keep_working_and_the_prompt_asks_for_the_kind_of_each_step():
     ev = field_evidence("Cannot connect to MariaDb at db-host:3306")
     no_kind = json.dumps({"summary": "連不上 MariaDb", "chain": [{"system": "MariaDb", "what": "日誌寫的"}]}, ensure_ascii=False)
     _s, candidates = rca.read_answer(no_kind, ev)                       # 自訂提示詞可能沒有 kind
     assert candidates == [{"source": "MariaDb", "role": "chain", "grade": "direct", "reason": "日誌寫的", "action": ""}]
-    for part in ("為什麼會發生", "kind", "inference", "不要給分數", "由程式照證據判定", "不要只寫哪個系統是源頭", "有多少證據就分析多少"):
+    for part in ("kind", "evidence", "inference"):      # 2026-12-02 提示詞整份換成短的：只留格式裡的欄位，說明文字拿掉了
         assert part in rca.SYSTEM_PROMPT
     assert "confidence" not in rca.SYSTEM_PROMPT and "信心" not in rca.SYSTEM_PROMPT
 
@@ -339,9 +339,9 @@ def test_the_old_separate_list_of_next_steps_is_no_longer_read():
 
 
 def test_the_prompt_asks_for_concrete_reasons_and_a_concrete_suggestion_per_step():
-    for part in ("action", "針對這一步", "它怎麼造成下一步", "證據為什麼比較不支持它", "不會被自動執行", "這類空泛建議",
-                 "三維證據交叉比對", "證據裡沒有資料的系統，不能當成正常", "不要寫網址與時間", "先處理 <根因系統>",
-                 "不可編造證據裡沒有的設定值、檔名、函式或類別名稱", "不要寫得像看過原始碼"):   # 2026-12-01 使用者改寫的三段
+    for part in ("action", "一句話", "唯讀查詢", "轉交角色", "暫時不用動", "不編造未出現的系統、識別碼或指令",
+                 "完整保留英文錯誤原文",
+                 "只能寫證據裡原樣出現的名稱", "不要提 aiops-lite 缺哪些資料來源"):   # 2026-12-02 使用者把整份提示詞換成這個短版；後兩句是評估失敗後補的
         assert part in rca.SYSTEM_PROMPT
     assert '"actions"' not in rca.SYSTEM_PROMPT
 
@@ -388,6 +388,7 @@ def test_an_empty_or_missing_chain_is_allowed_and_the_prompt_asks_for_a_chain():
     ev = field_evidence("Cannot connect to MariaDb at db-host:3306")
     assert rca.read_answer(json.dumps({"summary": "目前只能推測", "chain": [], "alternatives": []}, ensure_ascii=False), ev) == ("目前只能推測", [])
     assert report.chain_text([]) == ""
-    for part in ("chain", "由**原因到現象**排", "兩個都寫進鏈裡", "不用硬選一個當唯一的源頭", "alternatives", "不要硬湊成一條鏈"):
+    for part in ("chain", "由源頭排到現象", "無因果關聯的系統在 summary 說明建議分開排查", "alternatives"):
         assert part in rca.SYSTEM_PROMPT
+    assert f"1～{rca.MAX_CHAIN} 步" in rca.SYSTEM_PROMPT         # 提示詞講的步數上限跟程式砍掉的上限是同一個數字
     assert "candidates" not in rca.SYSTEM_PROMPT
