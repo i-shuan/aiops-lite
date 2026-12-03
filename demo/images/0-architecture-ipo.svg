@@ -1,0 +1,440 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1700" height="1080" viewBox="0 0 1700 1080">
+<defs><marker id="a" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#111"/></marker></defs>
+<rect width="100%" height="100%" fill="#fff"/>
+<rect x="12" y="10" width="1676" height="46" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="850.0" y="43" font-size="27" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">aiops-lite 智慧告警根因分析</text>
+<rect x="12" y="66" width="1676" height="236" fill="#EBEBEB" stroke="#b5b5b5"/>
+<rect x="18" y="74" width="55.040000000000006" height="220" fill="#fff" stroke="#111" stroke-width="1.6"/>
+<text x="45.52" y="158.0" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">告</text>
+<text x="45.52" y="180.0" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">警</text>
+<text x="45.52" y="202.0" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">收</text>
+<text x="45.52" y="224.0" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">斂</text>
+<text x="93.04" y="88" font-size="18" text-anchor="start" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">I</text>
+<text x="725.92" y="88" font-size="18" text-anchor="start" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">P</text>
+<text x="960.5600000000001" y="88" font-size="18" text-anchor="start" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">O</text>
+<rect x="105.04" y="98" width="250" height="19" fill="#CFCFCF" stroke="#777"/>
+<text x="111.04" y="112" font-size="11.5" text-anchor="start" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">告警規則標籤</text>
+<rect x="105.04" y="117" width="250" height="19" fill="#fff" stroke="#aaa"/>
+<line x1="223.04000000000002" y1="117" x2="223.04000000000002" y2="136" stroke="#aaa"/>
+<text x="110.04" y="131" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">aiops_detect</text>
+<text x="228.04000000000002" y="131" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">true</text>
+<rect x="105.04" y="136" width="250" height="19" fill="#F7F7F7" stroke="#aaa"/>
+<line x1="223.04000000000002" y1="136" x2="223.04000000000002" y2="155" stroke="#aaa"/>
+<text x="110.04" y="150" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">service</text>
+<text x="228.04000000000002" y="150" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">cim-eap</text>
+<rect x="105.04" y="155" width="250" height="19" fill="#fff" stroke="#aaa"/>
+<line x1="223.04000000000002" y1="155" x2="223.04000000000002" y2="174" stroke="#aaa"/>
+<text x="110.04" y="169" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">aiops_severity</text>
+<text x="228.04000000000002" y="169" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">P1</text>
+<rect x="105.04" y="174" width="250" height="19" fill="#F7F7F7" stroke="#aaa"/>
+<line x1="223.04000000000002" y1="174" x2="223.04000000000002" y2="193" stroke="#aaa"/>
+<text x="110.04" y="188" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">fingerprint</text>
+<text x="228.04000000000002" y="188" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">866d3aec</text>
+<path d="M327.04,160 h136 v43 q-34.0,-11 -68.0,0 t-68.0,0 z" fill="#FFF2A6" stroke="#8a7a1a" stroke-width="1.4"/>
+<text x="395.04" y="188.0" font-size="15" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">納管規則</text>
+<line x1="463.04" y1="186" x2="516.92" y2="186" stroke="#111" stroke-width="2.2" marker-end="url(#a)"/>
+<path d="M519.92,113 v92 a88.0,13 0 0 0 176,0 v-92" fill="#F5A25D" stroke="#7a3f0c" stroke-width="1.6"/>
+<path d="M525.92,121 v78" stroke="#fff" stroke-opacity=".35" stroke-width="5"/>
+<ellipse cx="607.92" cy="113" rx="88.0" ry="13" fill="#F9C08E" stroke="#7a3f0c" stroke-width="1.6"/>
+<text x="607.92" y="169.0" font-size="17" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">Grafana 告警</text>
+<text x="607.92" y="244" font-size="11" text-anchor="middle" font-weight="normal" fill="#333" font-family="'DejaVu Sans Mono',monospace">POST /webhook</text>
+<text x="607.92" y="259" font-size="11" text-anchor="middle" font-weight="normal" fill="#333" font-family="'DejaVu Sans Mono',monospace">alerts[].labels</text>
+<text x="607.92" y="274" font-size="11" text-anchor="middle" font-weight="normal" fill="#333" font-family="'DejaVu Sans Mono',monospace">Bearer Token</text>
+<rect x="748.24" y="155.0" width="170" height="62" rx="10" fill="#fff" stroke="#111" stroke-width="2.6"/>
+<text x="833.24" y="193" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">告警收斂</text>
+<line x1="695.92" y1="186" x2="745.24" y2="186" stroke="#111" stroke-width="2.2" marker-end="url(#a)"/>
+<line x1="918.24" y1="186" x2="965.5600000000001" y2="186" stroke="#111" stroke-width="2.2" marker-end="url(#a)"/>
+<rect x="968.5600000000001" y="90" width="400" height="24" fill="#1F3E73"/>
+<text x="1168.56" y="107" font-size="13" text-anchor="middle" font-weight="bold" fill="#fff" font-family="'WenQuanYi Zen Hei',sans-serif">事故清單（示意）</text>
+<rect x="968.5600000000001" y="114" width="80" height="23" fill="#D9E2F0" stroke="#8796ad"/>
+<text x="1008.5600000000001" y="130" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">事故</text>
+<rect x="1048.56" y="114" width="180" height="23" fill="#D9E2F0" stroke="#8796ad"/>
+<text x="1138.56" y="130" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">受影響系統</text>
+<rect x="1228.56" y="114" width="60" height="23" fill="#D9E2F0" stroke="#8796ad"/>
+<text x="1258.56" y="130" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">嚴重度</text>
+<rect x="1288.56" y="114" width="80" height="23" fill="#D9E2F0" stroke="#8796ad"/>
+<text x="1328.56" y="130" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">狀態</text>
+<rect x="968.5600000000001" y="137" width="80" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1008.5600000000001" y="153" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">82fd2466</text>
+<rect x="1048.56" y="137" width="180" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1138.56" y="153" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">mq・cim・amhs</text>
+<rect x="1228.56" y="137" width="60" height="23" fill="#F4B6B0" stroke="#b5b5b5"/>
+<text x="1258.56" y="153" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">P1</text>
+<rect x="1288.56" y="137" width="80" height="23" fill="#FFE699" stroke="#b5b5b5"/>
+<text x="1328.56" y="153" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">進行中</text>
+<rect x="968.5600000000001" y="160" width="80" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1008.5600000000001" y="176" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">75121e4d</text>
+<rect x="1048.56" y="160" width="180" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1138.56" y="176" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">mq・cim</text>
+<rect x="1228.56" y="160" width="60" height="23" fill="#F4B6B0" stroke="#b5b5b5"/>
+<text x="1258.56" y="176" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">P1</text>
+<rect x="1288.56" y="160" width="80" height="23" fill="#FFE699" stroke="#b5b5b5"/>
+<text x="1328.56" y="176" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">進行中</text>
+<rect x="968.5600000000001" y="183" width="80" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1008.5600000000001" y="199" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">3a07c1e2</text>
+<rect x="1048.56" y="183" width="180" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1138.56" y="199" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">amhs-mcs</text>
+<rect x="1228.56" y="183" width="60" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1258.56" y="199" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">P3</text>
+<rect x="1288.56" y="183" width="80" height="23" fill="#BFE3C0" stroke="#b5b5b5"/>
+<text x="1328.56" y="199" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">已結案</text>
+<rect x="968.5600000000001" y="206" width="80" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1008.5600000000001" y="222" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">9b44d0f1</text>
+<rect x="1048.56" y="206" width="180" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1138.56" y="222" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">mes-api</text>
+<rect x="1228.56" y="206" width="60" height="23" fill="#FFE699" stroke="#b5b5b5"/>
+<text x="1258.56" y="222" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">P2</text>
+<rect x="1288.56" y="206" width="80" height="23" fill="#BFE3C0" stroke="#b5b5b5"/>
+<text x="1328.56" y="222" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">已結案</text>
+<rect x="968.5600000000001" y="229" width="80" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1008.5600000000001" y="245" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">c1e85a37</text>
+<rect x="1048.56" y="229" width="180" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1138.56" y="245" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">kcm</text>
+<rect x="1228.56" y="229" width="60" height="23" fill="#FFE699" stroke="#b5b5b5"/>
+<text x="1258.56" y="245" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">P2</text>
+<rect x="1288.56" y="229" width="80" height="23" fill="#BFE3C0" stroke="#b5b5b5"/>
+<text x="1328.56" y="245" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">已結案</text>
+<rect x="1384.56" y="90" width="291.44000000000005" height="186" rx="8" fill="#FFF6C9" stroke="#E08A00" stroke-width="2.2"/>
+<path d="M1400.56,120 l12,-21 l12,21 z" fill="#D62D20"/>
+<text x="1412.56" y="118" font-size="13" text-anchor="middle" font-weight="bold" fill="#fff" font-family="'WenQuanYi Zen Hei',sans-serif">!</text>
+<text x="1432.56" y="117" font-size="14" text-anchor="start" font-weight="bold" fill="#C0392B" font-family="'WenQuanYi Zen Hei',sans-serif">收斂結果</text>
+<text x="1400.56" y="146" font-size="13" text-anchor="start" font-weight="bold" fill="#C0392B" font-family="'WenQuanYi Zen Hei',sans-serif">3 告警 → 1 事故</text>
+<text x="1400.56" y="168" font-size="13" text-anchor="start" font-weight="normal" fill="#333" font-family="'WenQuanYi Zen Hei',sans-serif">mq-broker・cim-eap</text>
+<text x="1400.56" y="190" font-size="13" text-anchor="start" font-weight="normal" fill="#333" font-family="'WenQuanYi Zen Hei',sans-serif">amhs-mcs 併成一張</text>
+<text x="1400.56" y="212" font-size="13" text-anchor="start" font-weight="normal" fill="#333" font-family="'WenQuanYi Zen Hei',sans-serif">嚴重度取最高：P1</text>
+<text x="1400.56" y="234" font-size="13" text-anchor="start" font-weight="normal" fill="#333" font-family="'WenQuanYi Zen Hei',sans-serif">只問 LLM 一次</text>
+<rect x="12" y="312" width="1676" height="236" fill="#EBEBEB" stroke="#b5b5b5"/>
+<rect x="18" y="320" width="55.040000000000006" height="220" fill="#fff" stroke="#111" stroke-width="1.6"/>
+<text x="45.52" y="404.0" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">證</text>
+<text x="45.52" y="426.0" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">據</text>
+<text x="45.52" y="448.0" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">收</text>
+<text x="45.52" y="470.0" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">集</text>
+<text x="93.04" y="334" font-size="18" text-anchor="start" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">I</text>
+<text x="725.92" y="334" font-size="18" text-anchor="start" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">P</text>
+<text x="960.5600000000001" y="334" font-size="18" text-anchor="start" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">O</text>
+<rect x="105.04" y="344" width="250" height="19" fill="#CFCFCF" stroke="#777"/>
+<text x="111.04" y="358" font-size="11.5" text-anchor="start" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">欄位對照</text>
+<rect x="105.04" y="363" width="250" height="19" fill="#fff" stroke="#aaa"/>
+<line x1="223.04000000000002" y1="363" x2="223.04000000000002" y2="382" stroke="#aaa"/>
+<text x="110.04" y="377" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">service</text>
+<text x="228.04000000000002" y="377" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">service.name</text>
+<rect x="105.04" y="382" width="250" height="19" fill="#F7F7F7" stroke="#aaa"/>
+<line x1="223.04000000000002" y1="382" x2="223.04000000000002" y2="401" stroke="#aaa"/>
+<text x="110.04" y="396" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">level</text>
+<text x="228.04000000000002" y="396" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">log.level</text>
+<rect x="105.04" y="401" width="250" height="19" fill="#fff" stroke="#aaa"/>
+<line x1="223.04000000000002" y1="401" x2="223.04000000000002" y2="420" stroke="#aaa"/>
+<text x="110.04" y="415" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">trace_id</text>
+<text x="228.04000000000002" y="415" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">trace_id</text>
+<rect x="105.04" y="420" width="250" height="19" fill="#F7F7F7" stroke="#aaa"/>
+<line x1="223.04000000000002" y1="420" x2="223.04000000000002" y2="439" stroke="#aaa"/>
+<text x="110.04" y="434" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">id_fields</text>
+<text x="228.04000000000002" y="434" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">eqp・lot</text>
+<path d="M327.04,406 h136 v43 q-34.0,-11 -68.0,0 t-68.0,0 z" fill="#FFF2A6" stroke="#8a7a1a" stroke-width="1.4"/>
+<text x="395.04" y="434.0" font-size="15" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">config.yaml</text>
+<line x1="463.04" y1="432" x2="516.92" y2="432" stroke="#111" stroke-width="2.2" marker-end="url(#a)"/>
+<path d="M519.92,359 v92 a88.0,13 0 0 0 176,0 v-92" fill="#F5A25D" stroke="#7a3f0c" stroke-width="1.6"/>
+<path d="M525.92,367 v78" stroke="#fff" stroke-opacity=".35" stroke-width="5"/>
+<ellipse cx="607.92" cy="359" rx="88.0" ry="13" fill="#F9C08E" stroke="#7a3f0c" stroke-width="1.6"/>
+<text x="607.92" y="415.0" font-size="17" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">日誌・Trace</text>
+<text x="607.92" y="490" font-size="11" text-anchor="middle" font-weight="normal" fill="#333" font-family="'DejaVu Sans Mono',monospace">VictoriaLogs / ES</text>
+<text x="607.92" y="505" font-size="11" text-anchor="middle" font-weight="normal" fill="#333" font-family="'DejaVu Sans Mono',monospace">VictoriaTraces / Tempo</text>
+<text x="607.92" y="520" font-size="11" text-anchor="middle" font-weight="normal" fill="#333" font-family="'DejaVu Sans Mono',monospace">VictoriaMetrics</text>
+<rect x="748.24" y="401.0" width="170" height="62" rx="10" fill="#fff" stroke="#111" stroke-width="2.6"/>
+<text x="833.24" y="439" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">證據彙整</text>
+<line x1="695.92" y1="432" x2="745.24" y2="432" stroke="#111" stroke-width="2.2" marker-end="url(#a)"/>
+<line x1="918.24" y1="432" x2="965.5600000000001" y2="432" stroke="#111" stroke-width="2.2" marker-end="url(#a)"/>
+<rect x="968.5600000000001" y="336" width="400" height="24" fill="#1F3E73"/>
+<text x="1168.56" y="353" font-size="13" text-anchor="middle" font-weight="bold" fill="#fff" font-family="'WenQuanYi Zen Hei',sans-serif">錯誤明細（事故前 → 期間）</text>
+<rect x="968.5600000000001" y="360" width="80" height="23" fill="#D9E2F0" stroke="#8796ad"/>
+<text x="1008.5600000000001" y="376" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">系統</text>
+<rect x="1048.56" y="360" width="160" height="23" fill="#D9E2F0" stroke="#8796ad"/>
+<text x="1128.56" y="376" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">錯誤</text>
+<rect x="1208.56" y="360" width="40" height="23" fill="#D9E2F0" stroke="#8796ad"/>
+<text x="1228.56" y="376" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">前</text>
+<rect x="1248.56" y="360" width="50" height="23" fill="#D9E2F0" stroke="#8796ad"/>
+<text x="1273.56" y="376" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">期間</text>
+<rect x="1298.56" y="360" width="70" height="23" fill="#D9E2F0" stroke="#8796ad"/>
+<text x="1333.56" y="376" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">判讀</text>
+<rect x="968.5600000000001" y="383" width="80" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1008.5600000000001" y="399" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">cim-eap</text>
+<rect x="1048.56" y="383" width="160" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1128.56" y="399" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">T3 timeout</text>
+<rect x="1208.56" y="383" width="40" height="23" fill="#BFE3C0" stroke="#b5b5b5"/>
+<text x="1228.56" y="399" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">0</text>
+<rect x="1248.56" y="383" width="50" height="23" fill="#F4B6B0" stroke="#b5b5b5"/>
+<text x="1273.56" y="399" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">3</text>
+<rect x="1298.56" y="383" width="70" height="23" fill="#F4B6B0" stroke="#b5b5b5"/>
+<text x="1333.56" y="399" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">新出現</text>
+<rect x="968.5600000000001" y="406" width="80" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1008.5600000000001" y="422" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">cim-eap</text>
+<rect x="1048.56" y="406" width="160" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1128.56" y="422" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">HSMS 斷線</text>
+<rect x="1208.56" y="406" width="40" height="23" fill="#BFE3C0" stroke="#b5b5b5"/>
+<text x="1228.56" y="422" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">0</text>
+<rect x="1248.56" y="406" width="50" height="23" fill="#F4B6B0" stroke="#b5b5b5"/>
+<text x="1273.56" y="422" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">1</text>
+<rect x="1298.56" y="406" width="70" height="23" fill="#F4B6B0" stroke="#b5b5b5"/>
+<text x="1333.56" y="422" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">新出現</text>
+<rect x="968.5600000000001" y="429" width="80" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1008.5600000000001" y="445" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">amhs-mcs</text>
+<rect x="1048.56" y="429" width="160" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1128.56" y="445" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">搬送中止</text>
+<rect x="1208.56" y="429" width="40" height="23" fill="#BFE3C0" stroke="#b5b5b5"/>
+<text x="1228.56" y="445" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">0</text>
+<rect x="1248.56" y="429" width="50" height="23" fill="#F4B6B0" stroke="#b5b5b5"/>
+<text x="1273.56" y="445" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">1</text>
+<rect x="1298.56" y="429" width="70" height="23" fill="#F4B6B0" stroke="#b5b5b5"/>
+<text x="1333.56" y="445" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">新出現</text>
+<rect x="968.5600000000001" y="452" width="80" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1008.5600000000001" y="468" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">mq-broker</text>
+<rect x="1048.56" y="452" width="160" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1128.56" y="468" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">consumer lag</text>
+<rect x="1208.56" y="452" width="40" height="23" fill="#BFE3C0" stroke="#b5b5b5"/>
+<text x="1228.56" y="468" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">0</text>
+<rect x="1248.56" y="452" width="50" height="23" fill="#F4B6B0" stroke="#b5b5b5"/>
+<text x="1273.56" y="468" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">1</text>
+<rect x="1298.56" y="452" width="70" height="23" fill="#F4B6B0" stroke="#b5b5b5"/>
+<text x="1333.56" y="468" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">新出現</text>
+<rect x="968.5600000000001" y="475" width="80" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1008.5600000000001" y="491" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">mes-db</text>
+<rect x="1048.56" y="475" width="160" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1128.56" y="491" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">連線被拒</text>
+<rect x="1208.56" y="475" width="40" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1228.56" y="491" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">—</text>
+<rect x="1248.56" y="475" width="50" height="23" fill="#FFE699" stroke="#b5b5b5"/>
+<text x="1273.56" y="491" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">Trace</text>
+<rect x="1298.56" y="475" width="70" height="23" fill="#F4B6B0" stroke="#b5b5b5"/>
+<text x="1333.56" y="491" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">失敗點</text>
+<rect x="1384.56" y="336" width="291.44000000000005" height="186" fill="#fff" stroke="#999"/>
+<text x="1530.28" y="354" font-size="13" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">MQ 佇列待處理數</text>
+<line x1="1422.56" y1="366.0" x2="1664.0" y2="366.0" stroke="#e5e5e5"/>
+<text x="1418.56" y="370.0" font-size="9.5" text-anchor="end" font-weight="normal" fill="#666" font-family="'WenQuanYi Zen Hei',sans-serif">1162</text>
+<line x1="1422.56" y1="397.0" x2="1664.0" y2="397.0" stroke="#e5e5e5"/>
+<text x="1418.56" y="401.0" font-size="9.5" text-anchor="end" font-weight="normal" fill="#666" font-family="'WenQuanYi Zen Hei',sans-serif">872</text>
+<line x1="1422.56" y1="428.0" x2="1664.0" y2="428.0" stroke="#e5e5e5"/>
+<text x="1418.56" y="432.0" font-size="9.5" text-anchor="end" font-weight="normal" fill="#666" font-family="'WenQuanYi Zen Hei',sans-serif">581</text>
+<line x1="1422.56" y1="459.0" x2="1664.0" y2="459.0" stroke="#e5e5e5"/>
+<text x="1418.56" y="463.0" font-size="9.5" text-anchor="end" font-weight="normal" fill="#666" font-family="'WenQuanYi Zen Hei',sans-serif">290</text>
+<line x1="1422.56" y1="490.0" x2="1664.0" y2="490.0" stroke="#e5e5e5"/>
+<text x="1418.56" y="494.0" font-size="9.5" text-anchor="end" font-weight="normal" fill="#666" font-family="'WenQuanYi Zen Hei',sans-serif">0</text>
+<polyline points="1422.6,490.0 1446.7,490.0 1470.8,490.0 1495.0,490.0 1519.1,490.0 1543.3,490.0" fill="none" stroke="#2E8B57" stroke-width="2.6"/>
+<polyline points="1543.3,490.0 1567.4,483.9 1591.6,451.9 1615.7,419.9 1639.9,387.9 1664.0,377.3" fill="none" stroke="#D62D20" stroke-width="2.6"/>
+<circle cx="1422.6" cy="490.0" r="2.6" fill="#333"/>
+<circle cx="1446.7" cy="490.0" r="2.6" fill="#333"/>
+<circle cx="1470.8" cy="490.0" r="2.6" fill="#333"/>
+<circle cx="1495.0" cy="490.0" r="2.6" fill="#333"/>
+<circle cx="1519.1" cy="490.0" r="2.6" fill="#333"/>
+<circle cx="1543.3" cy="490.0" r="2.6" fill="#333"/>
+<circle cx="1567.4" cy="483.9" r="2.6" fill="#333"/>
+<circle cx="1591.6" cy="451.9" r="2.6" fill="#333"/>
+<circle cx="1615.7" cy="419.9" r="2.6" fill="#333"/>
+<circle cx="1639.9" cy="387.9" r="2.6" fill="#333"/>
+<circle cx="1664.0" cy="377.3" r="2.6" fill="#333"/>
+<line x1="1396.56" y1="504" x2="1414.56" y2="504" stroke="#2E8B57" stroke-width="3"/>
+<text x="1418.56" y="508" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">事故前</text>
+<line x1="1466.56" y1="504" x2="1484.56" y2="504" stroke="#D62D20" stroke-width="3"/>
+<text x="1488.56" y="508" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">事故期間</text>
+<text x="1668.0" y="508" font-size="10.5" text-anchor="end" font-weight="normal" fill="#666" font-family="'WenQuanYi Zen Hei',sans-serif">錄製樣本</text>
+<rect x="12" y="558" width="1676" height="236" fill="#EBEBEB" stroke="#b5b5b5"/>
+<rect x="18" y="566" width="55.040000000000006" height="220" fill="#fff" stroke="#111" stroke-width="1.6"/>
+<text x="45.52" y="650.0" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">根</text>
+<text x="45.52" y="672.0" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">因</text>
+<text x="45.52" y="694.0" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">分</text>
+<text x="45.52" y="716.0" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">析</text>
+<text x="93.04" y="580" font-size="18" text-anchor="start" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">I</text>
+<text x="725.92" y="580" font-size="18" text-anchor="start" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">P</text>
+<text x="960.5600000000001" y="580" font-size="18" text-anchor="start" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">O</text>
+<rect x="105.04" y="590" width="250" height="19" fill="#CFCFCF" stroke="#777"/>
+<text x="111.04" y="604" font-size="11.5" text-anchor="start" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">證據包</text>
+<rect x="105.04" y="609" width="250" height="19" fill="#fff" stroke="#aaa"/>
+<line x1="223.04000000000002" y1="609" x2="223.04000000000002" y2="628" stroke="#aaa"/>
+<text x="110.04" y="623" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">告警</text>
+<text x="228.04000000000002" y="623" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">3 筆</text>
+<rect x="105.04" y="628" width="250" height="19" fill="#F7F7F7" stroke="#aaa"/>
+<line x1="223.04000000000002" y1="628" x2="223.04000000000002" y2="647" stroke="#aaa"/>
+<text x="110.04" y="642" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">錯誤種類</text>
+<text x="228.04000000000002" y="642" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">4 種</text>
+<rect x="105.04" y="647" width="250" height="19" fill="#fff" stroke="#aaa"/>
+<line x1="223.04000000000002" y1="647" x2="223.04000000000002" y2="666" stroke="#aaa"/>
+<text x="110.04" y="661" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">呼叫鏈</text>
+<text x="228.04000000000002" y="661" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">1 條</text>
+<rect x="105.04" y="666" width="250" height="19" fill="#F7F7F7" stroke="#aaa"/>
+<line x1="223.04000000000002" y1="666" x2="223.04000000000002" y2="685" stroke="#aaa"/>
+<text x="110.04" y="680" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">時間線</text>
+<text x="228.04000000000002" y="680" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">2 條</text>
+<path d="M327.04,652 h136 v43 q-34.0,-11 -68.0,0 t-68.0,0 z" fill="#FFF2A6" stroke="#8a7a1a" stroke-width="1.4"/>
+<text x="395.04" y="680.0" font-size="15" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">分析原則</text>
+<line x1="463.04" y1="678" x2="516.92" y2="678" stroke="#111" stroke-width="2.2" marker-end="url(#a)"/>
+<path d="M519.92,605 v92 a88.0,13 0 0 0 176,0 v-92" fill="#F5A25D" stroke="#7a3f0c" stroke-width="1.6"/>
+<path d="M525.92,613 v78" stroke="#fff" stroke-opacity=".35" stroke-width="5"/>
+<ellipse cx="607.92" cy="605" rx="88.0" ry="13" fill="#F9C08E" stroke="#7a3f0c" stroke-width="1.6"/>
+<text x="607.92" y="661.0" font-size="17" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">LLM</text>
+<text x="607.92" y="736" font-size="11" text-anchor="middle" font-weight="normal" fill="#333" font-family="'DejaVu Sans Mono',monospace">/chat/completions</text>
+<text x="607.92" y="751" font-size="11" text-anchor="middle" font-weight="normal" fill="#333" font-family="'DejaVu Sans Mono',monospace">OpenAI 相容</text>
+<text x="607.92" y="766" font-size="11" text-anchor="middle" font-weight="normal" fill="#333" font-family="'DejaVu Sans Mono',monospace">一事故一次</text>
+<rect x="748.24" y="647.0" width="170" height="62" rx="10" fill="#fff" stroke="#111" stroke-width="2.6"/>
+<text x="833.24" y="685" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">AI 根因分析</text>
+<line x1="695.92" y1="678" x2="745.24" y2="678" stroke="#111" stroke-width="2.2" marker-end="url(#a)"/>
+<line x1="918.24" y1="678" x2="965.5600000000001" y2="678" stroke="#111" stroke-width="2.2" marker-end="url(#a)"/>
+<rect x="968.5600000000001" y="582" width="400" height="24" fill="#1F3E73"/>
+<text x="1168.56" y="599" font-size="13" text-anchor="middle" font-weight="bold" fill="#fff" font-family="'WenQuanYi Zen Hei',sans-serif">因果鏈（原因 → 現象）</text>
+<rect x="968.5600000000001" y="606" width="36" height="23" fill="#D9E2F0" stroke="#8796ad"/>
+<text x="986.5600000000001" y="622" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">步</text>
+<rect x="1004.5600000000001" y="606" width="100" height="23" fill="#D9E2F0" stroke="#8796ad"/>
+<text x="1054.56" y="622" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">系統</text>
+<rect x="1104.56" y="606" width="170" height="23" fill="#D9E2F0" stroke="#8796ad"/>
+<text x="1189.56" y="622" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">現象</text>
+<rect x="1274.56" y="606" width="94" height="23" fill="#D9E2F0" stroke="#8796ad"/>
+<text x="1321.56" y="622" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">依據</text>
+<rect x="968.5600000000001" y="629" width="36" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="986.5600000000001" y="645" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">1</text>
+<rect x="1004.5600000000001" y="629" width="100" height="23" fill="#F4B6B0" stroke="#b5b5b5"/>
+<text x="1054.56" y="645" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">mes-db</text>
+<rect x="1104.56" y="629" width="170" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1189.56" y="645" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">連線被拒</text>
+<rect x="1274.56" y="629" width="94" height="23" fill="#BFE3C0" stroke="#b5b5b5"/>
+<text x="1321.56" y="645" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">直接證據</text>
+<rect x="968.5600000000001" y="652" width="36" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="986.5600000000001" y="668" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">2</text>
+<rect x="1004.5600000000001" y="652" width="100" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1054.56" y="668" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">cim-eap</text>
+<rect x="1104.56" y="652" width="170" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1189.56" y="668" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">T3 逾時</text>
+<rect x="1274.56" y="652" width="94" height="23" fill="#BFE3C0" stroke="#b5b5b5"/>
+<text x="1321.56" y="668" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">直接證據</text>
+<rect x="968.5600000000001" y="675" width="36" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="986.5600000000001" y="691" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">3</text>
+<rect x="1004.5600000000001" y="675" width="100" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1054.56" y="691" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">mq-broker</text>
+<rect x="1104.56" y="675" width="170" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1189.56" y="691" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">佇列積壓</text>
+<rect x="1274.56" y="675" width="94" height="23" fill="#FFE699" stroke="#b5b5b5"/>
+<text x="1321.56" y="691" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">推測</text>
+<rect x="968.5600000000001" y="698" width="36" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="986.5600000000001" y="714" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">檢查</text>
+<rect x="1004.5600000000001" y="698" width="100" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1054.56" y="714" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">點名系統</text>
+<rect x="1104.56" y="698" width="170" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1189.56" y="714" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">都在證據內</text>
+<rect x="1274.56" y="698" width="94" height="23" fill="#BFE3C0" stroke="#b5b5b5"/>
+<text x="1321.56" y="714" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">通過</text>
+<rect x="968.5600000000001" y="721" width="36" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="986.5600000000001" y="737" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">檢查</text>
+<rect x="1004.5600000000001" y="721" width="100" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1054.56" y="737" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">機台批號</text>
+<rect x="1104.56" y="721" width="170" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1189.56" y="737" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">EQP-CVD-07</text>
+<rect x="1274.56" y="721" width="94" height="23" fill="#BFE3C0" stroke="#b5b5b5"/>
+<text x="1321.56" y="737" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">通過</text>
+<rect x="1384.56" y="582" width="291.44000000000005" height="186" rx="8" fill="#FFF6C9" stroke="#E08A00" stroke-width="2.2"/>
+<path d="M1400.56,612 l12,-21 l12,21 z" fill="#D62D20"/>
+<text x="1412.56" y="610" font-size="13" text-anchor="middle" font-weight="bold" fill="#fff" font-family="'WenQuanYi Zen Hei',sans-serif">!</text>
+<text x="1432.56" y="609" font-size="14" text-anchor="start" font-weight="bold" fill="#C0392B" font-family="'WenQuanYi Zen Hei',sans-serif">根因：mes-db</text>
+<text x="1400.56" y="638" font-size="13" text-anchor="start" font-weight="bold" fill="#C0392B" font-family="'WenQuanYi Zen Hei',sans-serif">connection refused</text>
+<text x="1400.56" y="660" font-size="13" text-anchor="start" font-weight="normal" fill="#333" font-family="'WenQuanYi Zen Hei',sans-serif">cim-eap、MQ 被拖累</text>
+<text x="1400.56" y="682" font-size="13" text-anchor="start" font-weight="normal" fill="#333" font-family="'WenQuanYi Zen Hei',sans-serif">建議：DBA 查連線數</text>
+<text x="1400.56" y="704" font-size="13" text-anchor="start" font-weight="normal" fill="#333" font-family="'WenQuanYi Zen Hei',sans-serif">下游暫時不用動</text>
+<text x="1400.56" y="726" font-size="13" text-anchor="start" font-weight="normal" fill="#333" font-family="'WenQuanYi Zen Hei',sans-serif">[LLM 推論]，非定論</text>
+<rect x="12" y="804" width="1676" height="236" fill="#EBEBEB" stroke="#b5b5b5"/>
+<rect x="18" y="812" width="55.040000000000006" height="220" fill="#fff" stroke="#111" stroke-width="1.6"/>
+<text x="45.52" y="896.0" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">通</text>
+<text x="45.52" y="918.0" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">知</text>
+<text x="45.52" y="940.0" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">派</text>
+<text x="45.52" y="962.0" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">工</text>
+<text x="93.04" y="826" font-size="18" text-anchor="start" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">I</text>
+<text x="725.92" y="826" font-size="18" text-anchor="start" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">P</text>
+<text x="960.5600000000001" y="826" font-size="18" text-anchor="start" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">O</text>
+<rect x="105.04" y="836" width="250" height="19" fill="#CFCFCF" stroke="#777"/>
+<text x="111.04" y="850" font-size="11.5" text-anchor="start" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">出口設定</text>
+<rect x="105.04" y="855" width="250" height="19" fill="#fff" stroke="#aaa"/>
+<line x1="223.04000000000002" y1="855" x2="223.04000000000002" y2="874" stroke="#aaa"/>
+<text x="110.04" y="869" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">incident_api</text>
+<text x="228.04000000000002" y="869" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">url</text>
+<rect x="105.04" y="874" width="250" height="19" fill="#F7F7F7" stroke="#aaa"/>
+<line x1="223.04000000000002" y1="874" x2="223.04000000000002" y2="893" stroke="#aaa"/>
+<text x="110.04" y="888" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">remediation</text>
+<text x="228.04000000000002" y="888" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">off</text>
+<rect x="105.04" y="893" width="250" height="19" fill="#fff" stroke="#aaa"/>
+<line x1="223.04000000000002" y1="893" x2="223.04000000000002" y2="912" stroke="#aaa"/>
+<text x="110.04" y="907" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">rag</text>
+<text x="228.04000000000002" y="907" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">佔位</text>
+<rect x="105.04" y="912" width="250" height="19" fill="#F7F7F7" stroke="#aaa"/>
+<line x1="223.04000000000002" y1="912" x2="223.04000000000002" y2="931" stroke="#aaa"/>
+<text x="110.04" y="926" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">retry</text>
+<text x="228.04000000000002" y="926" font-size="10.5" text-anchor="start" font-weight="normal" fill="#111" font-family="'DejaVu Sans Mono',monospace">≤10 次</text>
+<path d="M327.04,898 h136 v43 q-34.0,-11 -68.0,0 t-68.0,0 z" fill="#FFF2A6" stroke="#8a7a1a" stroke-width="1.4"/>
+<text x="395.04" y="926.0" font-size="15" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">修復標籤</text>
+<line x1="463.04" y1="924" x2="516.92" y2="924" stroke="#111" stroke-width="2.2" marker-end="url(#a)"/>
+<path d="M519.92,851 v92 a88.0,13 0 0 0 176,0 v-92" fill="#F5A25D" stroke="#7a3f0c" stroke-width="1.6"/>
+<path d="M525.92,859 v78" stroke="#fff" stroke-opacity=".35" stroke-width="5"/>
+<ellipse cx="607.92" cy="851" rx="88.0" ry="13" fill="#F9C08E" stroke="#7a3f0c" stroke-width="1.6"/>
+<text x="607.92" y="907.0" font-size="17" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">事故資料庫</text>
+<text x="607.92" y="982" font-size="11" text-anchor="middle" font-weight="normal" fill="#333" font-family="'DejaVu Sans Mono',monospace">incidents</text>
+<text x="607.92" y="997" font-size="11" text-anchor="middle" font-weight="normal" fill="#333" font-family="'DejaVu Sans Mono',monospace">deliveries</text>
+<text x="607.92" y="1012" font-size="11" text-anchor="middle" font-weight="normal" fill="#333" font-family="'DejaVu Sans Mono',monospace">observed_calls</text>
+<rect x="748.24" y="893.0" width="170" height="62" rx="10" fill="#fff" stroke="#111" stroke-width="2.6"/>
+<text x="833.24" y="931" font-size="19" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">通知分派</text>
+<line x1="695.92" y1="924" x2="745.24" y2="924" stroke="#111" stroke-width="2.2" marker-end="url(#a)"/>
+<line x1="918.24" y1="924" x2="965.5600000000001" y2="924" stroke="#111" stroke-width="2.2" marker-end="url(#a)"/>
+<rect x="968.5600000000001" y="828" width="400" height="24" fill="#1F3E73"/>
+<text x="1168.56" y="845" font-size="13" text-anchor="middle" font-weight="bold" fill="#fff" font-family="'WenQuanYi Zen Hei',sans-serif">出口狀態</text>
+<rect x="968.5600000000001" y="852" width="100" height="23" fill="#D9E2F0" stroke="#8796ad"/>
+<text x="1018.5600000000001" y="868" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">出口</text>
+<rect x="1068.56" y="852" width="130" height="23" fill="#D9E2F0" stroke="#8796ad"/>
+<text x="1133.56" y="868" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">內容</text>
+<rect x="1198.56" y="852" width="80" height="23" fill="#D9E2F0" stroke="#8796ad"/>
+<text x="1238.56" y="868" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">觸發</text>
+<rect x="1278.56" y="852" width="90" height="23" fill="#D9E2F0" stroke="#8796ad"/>
+<text x="1323.56" y="868" font-size="11.5" text-anchor="middle" font-weight="bold" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">狀態</text>
+<rect x="968.5600000000001" y="875" width="100" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1018.5600000000001" y="891" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">Grafana 註記</text>
+<rect x="1068.56" y="875" width="130" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1133.56" y="891" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">根因＋建議</text>
+<rect x="1198.56" y="875" width="80" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1238.56" y="891" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">每次變動</text>
+<rect x="1278.56" y="875" width="90" height="23" fill="#BFE3C0" stroke="#b5b5b5"/>
+<text x="1323.56" y="891" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">已上線</text>
+<rect x="968.5600000000001" y="898" width="100" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1018.5600000000001" y="914" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">事故 API</text>
+<rect x="1068.56" y="898" width="130" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1133.56" y="914" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">incident.v5</text>
+<rect x="1198.56" y="898" width="80" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1238.56" y="914" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">開／更新／結</text>
+<rect x="1278.56" y="898" width="90" height="23" fill="#FFE699" stroke="#b5b5b5"/>
+<text x="1323.56" y="914" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">待對接</text>
+<rect x="968.5600000000001" y="921" width="100" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1018.5600000000001" y="937" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">自動修復</text>
+<rect x="1068.56" y="921" width="130" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1133.56" y="937" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">remediation</text>
+<rect x="1198.56" y="921" width="80" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1238.56" y="937" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">規則標籤</text>
+<rect x="1278.56" y="921" width="90" height="23" fill="#E3E3E3" stroke="#b5b5b5"/>
+<text x="1323.56" y="937" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">預設關閉</text>
+<rect x="968.5600000000001" y="944" width="100" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1018.5600000000001" y="960" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">知識庫</text>
+<rect x="1068.56" y="944" width="130" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1133.56" y="960" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">rag.index</text>
+<rect x="1198.56" y="944" width="80" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1238.56" y="960" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">結案</text>
+<rect x="1278.56" y="944" width="90" height="23" fill="#E3E3E3" stroke="#b5b5b5"/>
+<text x="1323.56" y="960" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">佔位</text>
+<rect x="968.5600000000001" y="967" width="100" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1018.5600000000001" y="983" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">送失敗</text>
+<rect x="1068.56" y="967" width="130" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1133.56" y="983" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">deliveries</text>
+<rect x="1198.56" y="967" width="80" height="23" fill="#fff" stroke="#b5b5b5"/>
+<text x="1238.56" y="983" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">每輪重試</text>
+<rect x="1278.56" y="967" width="90" height="23" fill="#F4B6B0" stroke="#b5b5b5"/>
+<text x="1323.56" y="983" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#111" font-family="'WenQuanYi Zen Hei',sans-serif">≤10 次</text>
+<rect x="1384.56" y="828" width="291.44000000000005" height="186" rx="8" fill="#FFF6C9" stroke="#E08A00" stroke-width="2.2"/>
+<path d="M1400.56,858 l12,-21 l12,21 z" fill="#D62D20"/>
+<text x="1412.56" y="856" font-size="13" text-anchor="middle" font-weight="bold" fill="#fff" font-family="'WenQuanYi Zen Hei',sans-serif">!</text>
+<text x="1432.56" y="855" font-size="14" text-anchor="start" font-weight="bold" fill="#C0392B" font-family="'WenQuanYi Zen Hei',sans-serif">派工 API 待對接</text>
+<text x="1400.56" y="884" font-size="13" text-anchor="start" font-weight="bold" fill="#C0392B" font-family="'WenQuanYi Zen Hei',sans-serif">格式為自訂</text>
+<text x="1400.56" y="906" font-size="13" text-anchor="start" font-weight="normal" fill="#333" font-family="'WenQuanYi Zen Hei',sans-serif">未與下游對過</text>
+<text x="1400.56" y="928" font-size="13" text-anchor="start" font-weight="normal" fill="#333" font-family="'WenQuanYi Zen Hei',sans-serif">需公司接口規格</text>
+<text x="1400.56" y="950" font-size="13" text-anchor="start" font-weight="normal" fill="#333" font-family="'WenQuanYi Zen Hei',sans-serif">AI 推論不觸發修復</text>
+<text x="1400.56" y="972" font-size="13" text-anchor="start" font-weight="normal" fill="#333" font-family="'WenQuanYi Zen Hei',sans-serif">修復只認規則標籤</text>
+<text x="850.0" y="1068" font-size="12" text-anchor="middle" font-weight="normal" fill="#555" font-family="'WenQuanYi Zen Hei',sans-serif">表格與折線取自測試錄製樣本（事故 82fd2466）；事故清單的其他列為示意，皆非產線資料。</text>
+</svg>
