@@ -78,7 +78,6 @@ class Worker(threading.Thread):
         self.debounce = Debounce(settings.debounce_seconds)
         self.wake = threading.Condition()
         self.stopping = False
-        self.rounds = 0
         self.round_started: float | None = None  # 正在跑的那一輪是什麼時候開始的；沒在跑是 None
 
     def notify_webhook(self) -> None:
@@ -124,7 +123,6 @@ class Worker(threading.Thread):
             except Exception:  # process 已經記了完整的錯誤；告警還在 inbox，晚點再試
                 delay = self.settings.retry_failed_round_seconds
             self.round_started = None
-            self.rounds += 1
             if delay is not None:
                 self.schedule(delay)
 

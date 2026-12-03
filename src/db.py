@@ -1,11 +1,14 @@
-"""平台自己的狀態：收到的告警（待處理）、事故、每一輪的執行紀錄。SQLAlchemy Core，測試用 SQLite、正式用 PostgreSQL。
+"""平台自己的狀態：收到的告警（待處理）、事故、每一輪的執行紀錄、出口處理過什麼、看到的系統關係。
+SQLAlchemy Core，測試用 SQLite、正式用 PostgreSQL。
 
-啟動時自動建表（CREATE TABLE IF NOT EXISTS），沒有 migration 工具：這三張表只有這個程式在用。
-之後要改欄位：加欄位就在這裡寫一段可重複執行的 ALTER；不要手動進資料庫改。
+啟動時自動建表（CREATE TABLE IF NOT EXISTS），沒有 migration 工具：這幾張表只有這個程式在用。
+之後要加欄位：寫進下面的表定義就好，啟動時自動補上（_add_missing_columns，可以重複執行）；改欄位型別、刪欄位它不處理，要手動。
 
-  inbox      Webhook 收到、還沒處理的告警。先落地再回 200：等 debounce 的期間服務重啟也不會掉
-  incidents  每個事故一列：狀態、嚴重度、成員告警、註記 id、第 2 行摘要
-  rounds     每一輪一列：處理了幾筆告警、幾個錯誤
+  inbox           Webhook 收到、還沒處理的告警。先落地再回 200：等 debounce 的期間服務重啟也不會掉
+  incidents       每個事故一列：狀態、嚴重度、成員告警、註記 id、第 2 行摘要、結構化的分析結果
+  rounds          每一輪一列：處理了幾筆告警、幾個錯誤（服務自己不讀，給人查「這一輪有沒有跑、錯在哪」）
+  deliveries      註記以外的出口（事故 API、修復請求、知識庫）送了什麼、哪些只是佔位：見 src/outputs.py
+  observed_calls  看到的系統關係（誰呼叫誰、怎麼知道的、最後看到的時間）：見 src/graph.py
 """
 from __future__ import annotations
 
@@ -68,9 +71,9 @@ rounds = sa.Table(
 )
 
 deliveries = sa.Table(
-    "deliveries", metadata,   # 註記以外的出口（事故 API、自動修復）處理過什麼：見 src/outputs.py
+    "deliveries", metadata,   # 註記以外的出口（事故 API、修復請求、知識庫）處理過什麼：見 src/outputs.py
     sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
-    sa.Column("channel", sa.String(32), nullable=False),          # incident_api／remediation
+    sa.Column("channel", sa.String(32), nullable=False),          # incident_api／remediation／rag
     sa.Column("dedupe_key", sa.String(64), nullable=False),       # 同一個出口、同樣的內容只處理一次
     sa.Column("incident_uid", sa.String(32), nullable=False, index=True),
     sa.Column("status", sa.String(16), nullable=False),           # placeholder（沒有送出）／sent／failed
