@@ -1,14 +1,16 @@
 """跨系統收斂：把 debounce 視窗內收到的 Grafana 告警併成事故，一場事故從初發到結案只有一個 uid、一筆註記。
 
   1. 同實體合併：同一個 service 的多筆告警算同一件事。
-  2. 拓撲鏈收斂：兩個有告警的 service 之間有關係邊（不分方向，A→B 或 B→A）就併在一起；可以一路串下去
-     （A、B、C 都有告警且 A→B、B→C 有邊 → 一張單）。中間的系統沒有告警就不會串過去：不替沒看到的東西補洞。
-  3. 併入進行中事故：新的一群只要跟進行中事故有同一個 service、或隔一條邊相鄰，就併進去（同時碰到好幾張就全部併成最早那張）。
+  2. 有連結才併：兩個有告警的 service 之間有「可以拿來合併的連結」（不分方向）就併在一起；可以一路串下去
+     （A、B、C 都有告警且 A–B、B–C 有連結 → 一張單）。中間的系統沒有告警就不會串過去：不替沒看到的東西補洞。
+     哪些連結算數由 failing_links 決定：兩端都在告警，而且這段時間它們之間有失敗的呼叫、或一方的錯誤日誌指名另一方；
+     只是平常有呼叫路徑不併。
+  3. 併入進行中事故：新的一群只要跟進行中事故有同一個 service、或隔一條這樣的連結相鄰，就併進去（同時碰到好幾張就全部併成最早那張）。
   4. 嚴重度只升不降：取成員告警裡最高的 aiops_severity。
   5. 結案：成員告警全部 resolved，而且持續 close_after_seconds 沒有再響，才結案（防抖動：剛恢復又響不會另開一張）。
 
 「什麼算異常」由各系統自己在 Grafana 的告警規則決定；這裡不判斷數值，只收斂。
-關係邊只有系統層級（3～5 條），不假設是 DAG，有環也可以。純函式，不碰網路與資料庫。
+連結只有系統層級，不假設是 DAG，有環也可以。純函式，不碰網路與資料庫。
 """
 from __future__ import annotations
 
@@ -55,14 +57,14 @@ class Incident:
     llm_next_try: datetime | None = None  # 退避中：這個時間之前不再查日誌、不再打 LLM
     # ── 分析的結果（結構化）：這幾個欄位是事實的來源。別的地方（事故 API、退避）只讀這裡，不准反過來拆註記的文字 ──
     chain: list[dict[str, Any]] = field(default_factory=list)  # 因果鏈與別的解釋：[{source, role（chain／alternative）, grade, reason, action}]，
-    #                                                            # 照註記上的順序；reason 已經截好長度；action 是針對這一步的建議
+    #                                                            # 照註記上的順序；reason 是模型寫的原文（只收掉多餘的空白，不截斷）；action 是針對這一步的建議
     #                                                            # （只給人看，程式不會照著做）
     failure_kind: str = ""           # 第 2 行現在是哪一種「沒有經過分析」：unreachable／rejected；空的 = 不是 LLM 失敗
     facts: list[str] = field(default_factory=list)   # LLM 失敗時直接列在註記上的證據（「・告警：」那一行以外的；程式收集的原文與筆數）
     trace_id: str = ""               # 這次分析撈到的第一條失敗呼叫鏈的編號（註記上「快速檢視｜Traces」直接開它）；沒有就是空的
-    evidence_brief: str = ""         # 「證據｜…」那一行：已有哪些、缺哪些與原因、沒接哪些（程式產生）
+    evidence_brief: str = ""         # 「證據｜…」那一行：只在日誌查了卻對不上、查詢失敗時才有（程式產生，見 report.overview_brief）；其餘是空的
     # ── 上面那幾個欄位排好版的文字：只由 report.notes() 產生，存進資料庫、寫註記時照用 ──
-    candidates: str = ""             # 「• …（等級）→ 建議：…」那幾行
+    candidates: str = ""             # 「• 系統：發生了什麼 → 建議：…」那幾行（依據等級不印）
     evidence_note: str = ""          # LLM 失敗時直接列的證據（・…）加上「證據｜…」那一行
     actions_note: str = ""           # 註記上「自動修復｜…」那一行：請下游跑了哪些修復流程、狀態（程式產生；沒有就是空的）
     changed: bool = field(default=False, compare=False)  # 這一輪有沒有變（只活在記憶體，不存檔）

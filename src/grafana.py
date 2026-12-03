@@ -22,13 +22,12 @@ from urllib.parse import quote
 
 import httpx
 
-from src.grouping import Alert
+from src.grouping import SEVERITY_RANK, Alert
 from src.times import parse_rfc3339
 
 log = logging.getLogger("aiops_lite.grafana")
 
 RETRY_STATUS = {429, 502, 503, 504}
-SEVERITIES = ("P0", "P1", "P2", "P3")
 TRUE_VALUES = {"true", "1", "yes", "on"}
 
 
@@ -95,7 +94,7 @@ def parse_webhook(payload: Any, names: LabelNames = LabelNames()) -> tuple[list[
             problems.append(f"告警「{title}」沒有 {names.service} 標籤：略過")
             continue
         severity = str(labels.get(names.severity, "")).strip().upper()
-        if severity not in SEVERITIES:
+        if severity not in SEVERITY_RANK:   # 嚴重度的清單只有 grouping.SEVERITY_RANK 那一份
             problems.append(f"告警「{title}」的 {names.severity}={labels.get(names.severity)!r} 不是 P0～P3："
                             f"當成 {names.default_severity}")
             severity = names.default_severity

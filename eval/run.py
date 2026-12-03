@@ -1,8 +1,8 @@
 """跑評估案例（eval/scenarios.py）並計分。開發工具，不是平台的一部分：不會被服務載入，也不進映像檔。
 
 每個案例：把日誌寫進 VictoriaLogs → 用 aiops-lite 的程式（Editor Token 經 Grafana 的 VictoriaLogs 資料源代理）收集證據 →
-同一份證據問真的 LLM 幾次 → 計分。算對的條件：回答通過幻覺檢查、排第一的可能原因跟答案一樣（答案是「無法判定」時：不能有 40 分以上的可能原因）、
-有提到重點（any 裡任何一個詞）。
+同一份證據問真的 LLM 幾次 → 計分。算對的條件：回答通過幻覺檢查、答案的系統出現在因果鏈的某一步（答案是「無法判定」時：
+鏈上不能有依據等級是「直接證據」的步驟）、有提到重點（any 裡任何一個詞）。
 
   python -m eval.run --label baseline --runs 3 --out /tmp/eval-baseline.json
   python -m eval.run --label ablation --drop error_patterns,warnings         # 拿掉某幾包證據再問，看少了它差多少

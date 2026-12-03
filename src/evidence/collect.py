@@ -34,7 +34,7 @@ TRACE_SEARCH_LIMIT = 20  # 向 Trace 資料庫搜尋時最多要幾條，再從�
 
 @dataclass(frozen=True)
 class EvidenceLimits:
-    """證據要撈多少、給 LLM 看多少（config.yaml 的 es.* 與 llm.max_*；都是選填，下面是預設值）。"""
+    """證據要撈多少、給 LLM 看多少（config.yaml 的 logs.*、traces.* 與 llm.*，哪一項對到哪個鍵見 config.FIELDS；都是選填，下面是預設值）。"""
     max_hits: int = 100                  # 錯誤日誌最多撈幾筆（最新的在前）；識別碼的出現次數只統計這幾筆
     window_padding_minutes: int = 10     # 事故時間窗往前多看幾分鐘：錯誤日誌常比告警觸發早出現（規則有 for 的等待時間）
     error_levels: tuple[str, ...] = ERROR_LEVELS     # 日誌等級欄位是這些值才算錯誤日誌

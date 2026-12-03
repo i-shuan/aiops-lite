@@ -1,12 +1,15 @@
 """把一個事故寫成 Grafana 註記。主角是根因分析；數字與時間由程式產生。
 
   第 1 行（程式）      受影響系統、嚴重度、收斂的告警筆數
-  第 2 行              根因分析｜[LLM 推論] 一句結論   或   根因分析｜[未經分析] 原始異常摘要
+  第 2 行              根因分析｜[LLM 推論] 一句結論   或   根因分析｜[未經分析] …（沒設定 LLM：原始的告警清單；
+                       LLM 連不上或回答沒通過檢查：原因與什麼時候再試）
   • …                  因果鏈，由原因到現象（最多 4 步），接著是 • [另一種可能] …（最多 2 個）。每一行是
                        「系統：發生了什麼 → 建議：…」：內容與建議是模型寫的（建議只給人看，程式不會照著做）。
                        依據等級照判、照排，但不印在註記上。沒有經過模型時沒有這幾行
-  （證據那一行之後）快速檢視｜… Logs／Metrics／Traces 的 Grafana Explore 連結，程式照設定與事故的時間窗組的（不經 LLM）
-  證據（程式，一行）   證據｜已有…；缺…（原因）；沒接…。只是補充，還沒收集過證據的事故沒有這一行
+  ・…（程式）          只有 LLM 沒有分析成的時候：程式收集到的證據，原文與筆數（最多 5 行），沒有推論
+  證據｜…（程式）      最多一行，只在日誌查了卻對不上、查詢失敗時才有（overview_brief）
+  自動修復｜…（程式）  請下游跑了哪些修復流程、狀態；沒有就沒有這一行
+  快速檢視｜…（程式）  Logs／Metrics／Traces 的 Grafana Explore 連結，照設定與事故的時間窗組的（不經 LLM）
   最後一行（程式）     起訖時間（台灣時間）+ 觸發告警的規則連結
 
 Grafana 的註記文字會當 HTML 顯示（消毒過），所以換行用 <br>、連結用 <a>；系統名稱、規則名稱、LLM 的文字一律先跳脫，
@@ -89,7 +92,7 @@ def uid_tag(uid: str) -> str:
 # ── 各行的寫法（rca 只產生結構化的結果，字怎麼排都在這裡）──
 
 ALTERNATIVE = "[另一種可能] "
-GRADE_TEXT = {"direct": "直接證據", "indirect": "間接證據", "inference": "推測"}   # gather.evidence_grade() 的等級在註記上的寫法
+GRADE_TEXT = {"direct": "直接證據", "indirect": "間接證據", "inference": "推測"}   # gather.evidence_grade() 的等級的中文寫法。註記上不印（使用者決定，2026-11-29），現在只有評估工具的輸出在用
 MAX_FACT_LINES = 5   # LLM 沒有分析時，註記上最多直接列幾行證據（版面的上限，不是判斷門檻）
 FACT_CHARS = 120     # 每一行引用的原文最多幾個字
 FAILURE_TEXT = {"unreachable": "LLM 目前連不上", "rejected": "LLM 的回答沒有通過檢查"}
@@ -109,15 +112,10 @@ def alerts_fact(incident: Incident) -> str:
     return f"・告警：{raw_summary(incident)}"
 
 
-def evidence_facts(incident: Incident, evidence: dict[str, Any]) -> list[str]:
-    """LLM 沒有分析的時候直接貼在註記上的幾行證據。全部是程式收集到的原文與筆數，沒有推論、沒有排名次：
-    第一行是哪些告警響了（alerts_fact）；其餘見 collected_facts。"""
-    return [alerts_fact(incident), *collected_facts(evidence)]
-
-
 def collected_facts(evidence: dict[str, Any]) -> list[str]:
-    """evidence_facts 在「・告警：」那一行之後的幾行：錯誤種類（照事故期間的筆數由多到少；「新出現」只是標示，不影響順序）；
-    最後一行是呼叫鏈最底層的失敗點。告警那一行不在這裡：它跟著事故現在的成員走，排版時（notes）才產生。"""
+    """LLM 沒有分析的時候直接貼在註記上的幾行證據（「・告警：」那一行之後的）。全部是程式收集到的原文與筆數，沒有推論、沒有排名次：
+    錯誤種類（照事故期間的筆數由多到少；「新出現」只是標示，不影響順序）；最後一行是呼叫鏈最底層的失敗點。
+    告警那一行不在這裡：它跟著事故現在的成員走，排版時（notes）才產生。"""
     clip = lambda text: " ".join(str(text).split())[:FACT_CHARS]
     lines: list[str] = []
     chain = next((sp for c in evidence.get("call_chains") or [] for sp in c["spans"] if sp.get("origin")), None)
@@ -173,9 +171,9 @@ def notes(incident: Incident) -> tuple[str, str]:
     return chain_text(incident.chain), note
 
 
-# ── 證據概況：手上有什麼、缺什麼與原因（註記最後一行是精簡版，完整版交給 LLM）──
+# ── 證據概況：手上有什麼、缺什麼與原因（註記上最多補一行：overview_brief；完整版交給 LLM：overview_text）──
 
-# 每一種證據能回答什麼問題。缺的時候寫在註記上：「缺錯誤日誌｜還看不出哪個系統出了什麼錯…」
+# 每一種證據能回答什麼問題。只用在交給 LLM 的完整版：「缺錯誤日誌｜還看不出哪個系統出了什麼錯…」
 CAN_ANSWER = {
     "關係邊": "這幾個系統誰影響誰",
     "日誌": "哪個系統出了什麼錯、哪些錯誤是這次才出現的",
@@ -277,7 +275,7 @@ def overview(evidence: dict[str, Any], log_fields: Any, error_levels: tuple[str,
 
 
 def overview_text(groups: dict[str, list[Any]]) -> str:
-    """把 overview() 的結果寫成幾行（註記上證據的那幾行，也交給 LLM）。
+    """把 overview() 的結果寫成幾行，只交給 LLM（提示詞的第 0 節）；註記上的那一行是 overview_brief。
     重點不是列出證據的名稱，而是「少了它，哪一種分析做不了」：
       已有的證據｜…                                    一行
       缺<名稱>｜還看不出<它能回答的問題>。<原因與下一步>   每項一行
