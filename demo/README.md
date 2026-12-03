@@ -8,7 +8,7 @@
 ![aiops-lite 系統資料流向與架構圖](images/0-architecture-ipo.png)
 
 給主管簡報用的資料流向圖：四條泳道（告警收斂、證據收集、根因分析、通知派工），每條是輸入 → 處理 → 輸出。
-**這張不是 Grafana 截圖**，是畫出來的示意圖（可編輯的原檔：`images/0-architecture-ipo.svg`）。
+**這張不是 Grafana 截圖**，是畫出來的示意圖（可編輯的原檔：`images/0-architecture-ipo.svg`；PowerPoint 版 `images/0-architecture-ipo.pptx`，表格、折線圖、圖形都是原生物件，可直接改）。
 表格與折線的數字取自測試錄製樣本（事故 82fd2466，呼叫鏈失敗點在 mes-db）；事故清單第三列以後是示意；全部都不是產線資料。
 欄位與出口的完整規格見 `docs/IPO.md`。
 
