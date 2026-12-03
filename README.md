@@ -633,7 +633,7 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 | `src/outputs.py` | 183 | 事故 API、修復請求、知識庫（佔位、不重送、重試） |
 | `src/db.py` | 294 | 建表與自動補欄位 |
 
-另外：`RELEASE_NOTES.md`（版本說明）、`config.example.yaml`（設定的完整說明）、`deploy/helm/aiops-lite`、`deploy/fluent-bit/`（三個系統的範例）、`dashboards/`、
+另外：`RELEASE_NOTES.md`（版本說明）、`docs/IPO.md`（輸入／處理／輸出的資料規格，對接下游用）、`config.example.yaml`（設定的完整說明）、`deploy/helm/aiops-lite`、`deploy/fluent-bit/`（三個系統的範例）、`dashboards/`、
 `eval/`（評估）、`tests/`（`tests/fixtures/grafana13/README.md` 寫每份錄下來的樣本怎麼錄的）、`demo/README.md`（Grafana 實際畫面）。
 
 測試：`python -m pytest tests -q`；`TEST_DATABASE_URL=postgresql+psycopg://… python -m pytest tests -q` 在 PostgreSQL 上跑同一批。
