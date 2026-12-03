@@ -42,7 +42,7 @@ llm:             # 整段留空 = 不分析，註記第 2 行是 [未經分析] 
   temperature: null         # null = 不送，用模型的預設值（有些模型只接受預設值）
   retryInitialSeconds: 60   # 分析失敗後第一次等多久再試；之後每失敗一次加倍，成功歸零
   retryMaxSeconds: 1800     # 退避的上限
-  # 自訂系統提示詞（多行文字）。留空 = 用程式內建的。必須保留「只輸出含 summary、systems、ids 的 JSON」，不然服務啟動時報錯。
+  # 自訂系統提示詞（多行文字）。留空 = 用程式內建的。必須保留「只輸出含 summary、chain、systems、ids 的 JSON」，不然服務啟動時報錯。
   # 有填的話 chart 會把它放進同一個 Secret 的 system_prompt.txt，並自動設好 llm.system_prompt_file。
   systemPrompt: ""
 
