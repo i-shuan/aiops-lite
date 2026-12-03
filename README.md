@@ -553,7 +553,7 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 | 證據層的最壞情境（2026-11-29） | Grafana 13.0.7 ＋ VictoriaLogs v1.17.0／Elasticsearch 8.19.23，不經 LLM | 20 個系統、10,010 筆日誌（一個服務 9,000 筆同一種錯誤、5 個低頻服務各 2 筆、1,000 筆長 stack trace／巢狀 JSON／UUID 與 IP）、1,000 條關係：8 個請求，271／545 毫秒；低頻服務都留下；關係給 20 條；提示詞約 1.7 萬字元（約 5 千 token）。2,003 個詞的次數比較查詢兩種資料庫都收 |
 | 壓測找到並修掉的坑（2026-11-29） | 同上 | 指標資料源不通時一張事故送 120 個請求（約 1 小時）→ 第一個失敗就停（3 個）；截 span 時丟掉源頭的失敗點 → 先留入口與源頭；延遲最高的邊進不了 20 條 → 先取 500 條候選；證據概況的計數矛盾。測試在 `tests/test_stress_evidence_graph.py` |
 | 每一輪記下 1,000 條關係 | SQLite、PostgreSQL 16 | 0.16～0.4 秒、0.6～1.3 秒 |
-| 自動測試 | SQLite、PostgreSQL 16 | 470 個；Grafana、各資料庫的回應都是實際錄下來的（`tests/fixtures/grafana13/`） |
+| 自動測試 | SQLite、PostgreSQL 16 | 472 個；Grafana、各資料庫的回應都是實際錄下來的（`tests/fixtures/grafana13/`） |
 
 **三情境的端到端實測（2026-11-29）**：真的 Grafana 告警規則 → Contact Point → Webhook → aiops-lite 服務（每個情境一個）→ 證據 → 真的 LLM → 註記 → 結案，
 全程經 Grafana 13.0.7（Editor Token）。每個情境從 Webhook 送到註記寫好 41～61 秒（其中 LLM 10～18 秒）；aiops-lite 沒有任何 WARNING 或 ERROR，
@@ -613,27 +613,27 @@ s11 的答案鍵 2026-11-28 改過（使用者決定）：原本只認 `MariaDb`
 
 | 檔案 | 行數 | 職責 |
 | --- | --- | --- |
-| `src/server.py` | 223 | 收 Webhook、debounce、單一工作執行緒、`/healthz` |
+| `src/server.py` | 221 | 收 Webhook、debounce、單一工作執行緒、`/healthz` |
 | `src/main.py` | 365 | 一輪的流程 |
 | `src/config.py` | 465 | 讀 `config.yaml`（嚴格檢查；一般設定照 `FIELDS` 表） |
-| `src/grafana.py` | 245 | 解析 Webhook、對 Grafana 的 HTTP、資料源代理的通道（`DatasourceProxy`）、指標查詢、註記 |
+| `src/grafana.py` | 244 | 解析 Webhook、對 Grafana 的 HTTP、資料源代理的通道（`DatasourceProxy`）、指標查詢、註記 |
 | `src/logs.py` | 301 | 日誌來源的介面 `LogStore` 與兩種實作，同一種形狀 |
 | `src/traces.py` | 180 | Trace 來源的介面 `TraceStore` 與兩種實作，統一成 Jaeger 的形狀 |
 | `src/graph.py` | 206 | service graph（含延遲邊列表）、日誌指名、子圖裁切 `prune`；只提供事實 |
 | `src/times.py` | 22 | 時間的解析與 UTC 格式（純函式） |
 | `src/promql.py` | 71 | 時間窗 `Window`、PromQL 組裝、捨入、倍數（純函式） |
-| `src/grouping.py` | 189 | 收斂、結案、哪些連結可以合併（`failing_links`）（純函式） |
-| `src/evidence/__init__.py` | 21 | 對外匯出的名稱（`from src import evidence as gather`） |
+| `src/grouping.py` | 191 | 收斂、結案、哪些連結可以合併（`failing_links`）（純函式） |
+| `src/evidence/__init__.py` | 20 | 對外匯出的名稱（`from src import evidence as gather`） |
 | `src/evidence/collect.py` | 452 | 對來源發查詢、組成一包證據、找失敗的 Trace |
 | `src/evidence/logprep.py` | 150 | 日誌的前處理（純函式） |
 | `src/evidence/traceprep.py` | 121 | 呼叫鏈的前處理（純函式） |
 | `src/evidence/grade.py` | 44 | 依據等級的判定（純函式） |
-| `src/rca.py` | 265 | 組提示詞、呼叫 LLM、檢查回答（含每一步的建議；不排版） |
-| `src/report.py` | 303 | 註記上每一行的寫法與整份註記的組裝、證據概況；結構化的分析結果 → 文字只在 `notes()` |
+| `src/rca.py` | 267 | 組提示詞、呼叫 LLM、檢查回答（含每一步的建議；不排版） |
+| `src/report.py` | 301 | 註記上每一行的寫法與整份註記的組裝、證據概況；結構化的分析結果 → 文字只在 `notes()` |
 | `src/outputs.py` | 183 | 事故 API、修復請求、知識庫（佔位、不重送、重試） |
-| `src/db.py` | 291 | 建表與自動補欄位 |
+| `src/db.py` | 294 | 建表與自動補欄位 |
 
-另外：`config.example.yaml`（設定的完整說明）、`deploy/helm/aiops-lite`、`deploy/fluent-bit/`（三個系統的範例）、`dashboards/`、
+另外：`RELEASE_NOTES.md`（版本說明）、`config.example.yaml`（設定的完整說明）、`deploy/helm/aiops-lite`、`deploy/fluent-bit/`（三個系統的範例）、`dashboards/`、
 `eval/`（評估）、`tests/`（`tests/fixtures/grafana13/README.md` 寫每份錄下來的樣本怎麼錄的）、`demo/README.md`（Grafana 實際畫面）。
 
 測試：`python -m pytest tests -q`；`TEST_DATABASE_URL=postgresql+psycopg://… python -m pytest tests -q` 在 PostgreSQL 上跑同一批。
