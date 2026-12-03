@@ -109,6 +109,17 @@ python -m eval.run --set tuning && python -m eval.run --set heldout   # 有動�
 
 ---
 
+## 5. 發版與 Release Note
+
+每次打 tag 後，馬上更新 `RELEASE_NOTES.md`：在最上面加一節（版本、日期），只寫這個 tag 與上一個 tag 之間動了什麼，文字精簡扼要。
+
+ * **內容**：做什麼／動了哪些部分（用表格或條列）、升級注意（設定鍵、資料庫、不相容的地方）、驗證狀態、已知限制或未對接的項目。
+ * **驗證狀態**照 §100：實測過的與沒測的分開寫，沒跑的就寫沒跑。
+ * **一起對**：`deploy/helm/aiops-lite/Chart.yaml` 的 `version`／`appVersion` 與映像檔 tag 有沒有跟著版本；README 第 13 節的測試數。
+ * 還沒打 tag 的內容不寫成已發版；舊的版本說明不改寫。
+
+---
+
 ## 99. 開發行為與驗收鐵律
 
 1. **不准拿環境或安全問題當不驗證的藉口**：開發與驗證用 `.gitignore` 排除的 `config.yaml`。缺資料或連線時，主動給最精簡的一行指令，不要求使用者走繁複流程。
